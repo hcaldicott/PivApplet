@@ -2973,6 +2973,13 @@ public class PivApplet extends Applet {
 
 		if (!pin.check(buffer, oldPinOff, (byte)8)) {
 			eraseKeysIfPukPinBlocked();
+			/*
+			 * A wrong PIN ends the PIN's security status, as it
+			 * does in VERIFY (SP 800-73-4 part 2, 3.2.2). A wrong
+			 * PUK leaves the PIN's status alone.
+			 */
+			if (pin == pivPin)
+				syncSecurityStatus();
 			ISOException.throwIt((short)(
 			    (short)0x63C0 | pin.getTriesRemaining()));
 			return;
@@ -2995,8 +3002,18 @@ public class PivApplet extends Applet {
 			}
 		}
 		pin.update(buffer, newPinOff, (byte)8);
-		if (pin == pivPin)
+		if (pin == pivPin) {
 			pivPinIsDefault = false;
+			/*
+			 * update() forgets that the PIN was verified. The
+			 * host has just proven that it knows the PIN, and the
+			 * spec sets the security status after a change, so
+			 * verify the new PIN to keep the PIN object and our
+			 * flags in step.
+			 */
+			pin.check(buffer, newPinOff, (byte)8);
+			syncSecurityStatus();
+		}
 		if (pin == pukPin)
 			pukPinIsDefault = false;
 	}
@@ -3057,6 +3074,12 @@ public class PivApplet extends Applet {
 
 		if (!pukPin.check(buffer, pukOff, (byte)8)) {
 			eraseKeysIfPukPinBlocked();
+			/*
+			 * A wrong PUK ends the PIN's security status
+			 * (SP 800-73-4 part 2, 3.2.3).
+			 */
+			pivPin.reset();
+			syncSecurityStatus();
 			ISOException.throwIt((short)(
 			    (short)0x63C0 | pukPin.getTriesRemaining()));
 			return;
@@ -3101,14 +3124,37 @@ public class PivApplet extends Applet {
 			return;
 		}
 
-		pivPin = new OwnerPIN(pinTries, (byte)8);
-		pivPin.update(DEFAULT_PIN, (short)0, (byte)8);
+		/*
+		 * Check both counts before changing anything: a PIN can't
+		 * have a try limit below one, and a byte above 127 is
+		 * negative here.
+		 */
+		if (pinTries < (byte)1 || pukTries < (byte)1) {
+			ISOException.throwIt(ISO7816.SW_INCORRECT_P1P2);
+			return;
+		}
+
+		/*
+		 * Set up both new PINs first, then swap them in together, so
+		 * that a failure or a power loss part way can't leave a new
+		 * PIN with the old PUK.
+		 */
+		final OwnerPIN newPin = new OwnerPIN(pinTries, (byte)8);
+		newPin.update(DEFAULT_PIN, (short)0, (byte)8);
+		final OwnerPIN newPuk = new OwnerPIN(pukTries, (byte)8);
+		newPuk.update(DEFAULT_PUK, (short)0, (byte)8);
+
+		JCSystem.beginTransaction();
+		pivPin = newPin;
 		pivPinIsDefault = true;
 		pinRetries = pinTries;
-		pukPin = new OwnerPIN(pukTries, (byte)8);
-		pukPin.update(DEFAULT_PUK, (short)0, (byte)8);
+		pukPin = newPuk;
 		pukPinIsDefault = true;
 		pukRetries = pukTries;
+		JCSystem.commitTransaction();
+
+		/* The new PIN hasn't been verified by anyone. */
+		syncSecurityStatus();
 	}
 
 	private void
