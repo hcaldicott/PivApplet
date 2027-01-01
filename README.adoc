@@ -120,6 +120,19 @@ This relies on the card truncating the hash to fit a P-256 key, as set out in
 FIPS 186-5 and the JavaCard API. If P-256 signatures from a card fail or don't
 verify, please report it, and use a build with attestation or without P-384.
 
+## Attestation
+
+Builds with `YKPIV_ATTESTATION` can sign a certificate which says that a key was
+generated on the card, in the same format as a YubiKey. Imported keys are
+refused with status `6A81`, and empty slots with `6A88`.
+
+The attestation key in slot F9 is generated on the card when the applet is
+installed, with a self-signed certificate in object `5FFF01`. That doesn't prove
+anything by itself, so record this certificate, or replace it with one for the
+same key signed by your own CA, while you still trust the card. Attestations
+take their issuer and validity from it. A PIV reset makes a new attestation key
+and certificate, unlike on a YubiKey.
+
 ## Building the project
 
 We use https://github.com/martinpaljak/ant-javacard[ant-javacard] for builds.

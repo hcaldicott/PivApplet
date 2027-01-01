@@ -918,10 +918,21 @@ public class PivApplet extends Applet {
 			return;
 		}
 
-//#if PIV_CERT_METADATA_FALLBACK
-		if (slot.certState == PivSlot.CERT_PENDING)
+		if (slot.asym == null ||
+		    !slot.asym.getPrivate().isInitialized()) {
+			ISOException.throwIt((short)0x6A88);
+			return;
+		}
+
+		/*
+		 * An attestation says that the key was generated on this card,
+		 * so like a YubiKey, never make one for an imported key.
+		 */
+		if (slot.imported) {
 			ISOException.throwIt(ISO7816.SW_FUNC_NOT_SUPPORTED);
-//#endif
+			return;
+		}
+
 		writeAttestationCert(slot);
 
 		sendOutgoing(apdu);
@@ -3594,8 +3605,7 @@ public class PivApplet extends Applet {
 			writeAttestationCert(atslot);
 		} catch (Exception ex) {
 			/* Ignore it, we just won't make a self-signed one */
-			outgoing.reset();
-			incoming.reset();
+			freeBuffers();
 			bufmgr.cullNonTransient();
 			return;
 		}
@@ -3607,8 +3617,7 @@ public class PivApplet extends Applet {
 			file.data = new byte[len];
 		file.len = outgoing.read(file.data, (short)0, len);
 
-		outgoing.reset();
-		incoming.reset();
+		freeBuffers();
 		bufmgr.cullNonTransient();
 //#endif
 	}
@@ -3706,70 +3715,166 @@ public class PivApplet extends Applet {
 		wtlv.writeByte(hexLow);
 	}
 
-	private void
-	writeX509CertInfo(PivSlot slot)
+	private Signature
+	getAttestationSigner(final PivSlot atslot)
 	{
-		short len;
-		final PivSlot atslot = slots[SLOT_F9];
-
-		wtlv.push64k(ASN1_SEQ);
-
-		/* Version */
-		wtlv.push(ASN1_APP_0);
-		wtlv.push(ASN1_INTEGER);
-		wtlv.writeByte((byte)0x02);
-		wtlv.pop();
-		wtlv.pop();
-
-		/* Serial */
-		wtlv.push(ASN1_INTEGER);
-		wtlv.write(certSerial, (short)0, (short)certSerial.length);
-		wtlv.pop();
-
-		/* Signature alg */
-		wtlv.push(ASN1_SEQ);
+		switch (atslot.asymAlg) {
 //#if PIV_SUPPORT_RSA
-		if (atslot.asymAlg == PIV_ALG_RSA1024 ||
-		    atslot.asymAlg == PIV_ALG_RSA2048) {
-			wtlv.push(ASN1_OID);
-			if (rsaSha256 != null) {
-				wtlv.write(OID_RSA_SHA256, (short)0,
-				    (short)OID_RSA_SHA256.length);
-			} else if (rsaSha != null) {
-				wtlv.write(OID_RSA_SHA, (short)0,
-				    (short)OID_RSA_SHA.length);
-			}
-			wtlv.pop();
-			wtlv.push(ASN1_NULL);
-			wtlv.pop();
+		case PIV_ALG_RSA1024:
+		case PIV_ALG_RSA2048:
+			return (rsaSha256 != null ? rsaSha256 : rsaSha);
+//#endif
+//#if PIV_SUPPORT_EC
+		case PIV_ALG_ECCP256:
+		case PIV_ALG_ECCP384:
+			return (ecdsaSha256 != null ? ecdsaSha256 : ecdsaSha);
+//#endif
+		default:
+			return (null);
+		}
+	}
+
+	private void
+	writeX509SigAlg(final PivSlot atslot)
+	{
+		final Signature si = getAttestationSigner(atslot);
+		byte[] oid = null;
+		boolean isRsa = false;
+
+//#if PIV_SUPPORT_RSA
+		if (si == rsaSha256 || si == rsaSha) {
+			oid = (si == rsaSha256) ? OID_RSA_SHA256 : OID_RSA_SHA;
+			isRsa = true;
 		}
 //#endif
 //#if PIV_SUPPORT_EC
-		if (atslot.asymAlg == PIV_ALG_ECCP256) {
-			wtlv.push(ASN1_OID);
-			if (ecdsaSha256 != null) {
-				wtlv.write(OID_ECDSA_SHA256, (short)0,
-				    (short)OID_ECDSA_SHA256.length);
-			} else if (ecdsaSha != null) {
-				wtlv.write(OID_ECDSA_SHA, (short)0,
-				    (short)OID_ECDSA_SHA.length);
-			}
-			wtlv.pop();
-		}
-		if (atslot.asymAlg == PIV_ALG_ECCP384) {
-			wtlv.push(ASN1_OID);
-			if (ecdsaSha256 != null) {
-				wtlv.write(OID_ECDSA_SHA256, (short)0,
-				    (short)OID_ECDSA_SHA256.length);
-			} else if (ecdsaSha != null) {
-				wtlv.write(OID_ECDSA_SHA, (short)0,
-				    (short)OID_ECDSA_SHA.length);
-			}
-			wtlv.pop();
-		}
+		if (si == ecdsaSha256)
+			oid = OID_ECDSA_SHA256;
+		else if (si == ecdsaSha)
+			oid = OID_ECDSA_SHA;
 //#endif
-		wtlv.pop();
 
+		wtlv.push(ASN1_SEQ);
+		wtlv.push(ASN1_OID);
+		wtlv.write(oid, (short)0, (short)oid.length);
+		wtlv.pop();
+		if (isRsa) {
+			wtlv.push(ASN1_NULL);
+			wtlv.pop();
+		}
+		wtlv.pop();
+	}
+
+	/* Offset of the contents of the DER element at off, or -1. */
+	private short
+	derContents(final byte[] data, final short off, final short end)
+	{
+		if (off < 0 || (short)(end - off) < (short)2)
+			return ((short)-1);
+		final short start;
+		switch (data[(short)(off + 1)]) {
+		case (byte)0x81:
+			start = (short)(off + 3);
+			break;
+		case (byte)0x82:
+			start = (short)(off + 4);
+			break;
+		default:
+			if (data[(short)(off + 1)] < 0)
+				return ((short)-1);
+			start = (short)(off + 2);
+		}
+		return (start > end ? (short)-1 : start);
+	}
+
+	/* Offset just past the DER element at off, or -1 if it doesn't fit. */
+	private short
+	derNext(final byte[] data, final short off, final short end)
+	{
+		final short start = derContents(data, off, end);
+		if (start < 0)
+			return ((short)-1);
+		final short len;
+		switch ((short)(start - off)) {
+		case 2:
+			len = data[(short)(off + 1)];
+			break;
+		case 3:
+			len = (short)(data[(short)(off + 2)] & (short)0xFF);
+			break;
+		default:
+			len = Util.getShort(data, (short)(off + 2));
+		}
+		if (len < 0 || len > (short)(end - start))
+			return ((short)-1);
+		return ((short)(start + len));
+	}
+
+	/* How many fields come before these, after any version number. */
+	private static final byte ATT_CERT_VALIDITY = (byte)3;
+	private static final byte ATT_CERT_SUBJECT = (byte)4;
+
+	/*
+	 * Find a field of the certificate stored for slot F9. Returns -1 if
+	 * there isn't one, or if we can't read it (e.g. it's compressed).
+	 */
+	private short
+	findAttCertField(final byte field)
+	{
+		final File file = slots[SLOT_F9].cert;
+		if (file == null || file.data == null)
+			return ((short)-1);
+		final byte[] data = file.data;
+		short off = 0, end = file.len;
+
+		/* Look inside the 0x70, the Certificate and the TBSCertificate */
+		for (byte i = 0; i < (byte)3; ++i) {
+			final short next = derNext(data, off, end);
+			if (next < 0 ||
+			    data[off] != (i == 0 ? (byte)0x70 : ASN1_SEQ))
+				return ((short)-1);
+			off = derContents(data, off, end);
+			end = next;
+		}
+		if (off < end && data[off] == ASN1_APP_0)
+			off = derNext(data, off, end);
+		for (byte i = 0; i < field; ++i)
+			off = derNext(data, off, end);
+		if (derNext(data, off, end) < 0 || data[off] != ASN1_SEQ)
+			return ((short)-1);
+		return (off);
+	}
+
+	private short
+	attCertFieldLen(final byte field)
+	{
+		final File file = slots[SLOT_F9].cert;
+		final short off = findAttCertField(field);
+		if (off < 0)
+			return ((short)0);
+		return ((short)(derNext(file.data, off, file.len) - off));
+	}
+
+	private void
+	writeAttCertField(short off)
+	{
+		final File file = slots[SLOT_F9].cert;
+		short len = (short)(derNext(file.data, off, file.len) - off);
+		/*
+		 * In pieces, since TlvWriter would take a whole SGList entry for
+		 * anything over 128 bytes.
+		 */
+		while (len > 0) {
+			final short take = len > (short)128 ? (short)128 : len;
+			wtlv.write(file.data, off, take);
+			off += take;
+			len -= take;
+		}
+	}
+
+	private void
+	writeX509DefaultIssuer()
+	{
 		/* Issuer */
 		wtlv.push(ASN1_SEQ);
 		wtlv.push(ASN1_SET);
@@ -3795,6 +3900,45 @@ public class PivApplet extends Applet {
 		    (short)X509_NOTAFTER.length);
 		wtlv.pop();
 		wtlv.pop();
+	}
+
+	private void
+	writeX509CertInfo(PivSlot slot)
+	{
+		short len;
+		final PivSlot atslot = slots[SLOT_F9];
+
+		wtlv.push64k(ASN1_SEQ);
+
+		/* Version */
+		wtlv.push(ASN1_APP_0);
+		wtlv.push(ASN1_INTEGER);
+		wtlv.writeByte((byte)0x02);
+		wtlv.pop();
+		wtlv.pop();
+
+		/* Serial */
+		wtlv.push(ASN1_INTEGER);
+		wtlv.write(certSerial, (short)0, (short)certSerial.length);
+		wtlv.pop();
+
+		writeX509SigAlg(atslot);
+
+		/*
+		 * Issuer and validity: like a YubiKey, take these from our own
+		 * attestation certificate if we can, so that the chain is valid
+		 * when somebody else has signed it.
+		 */
+		final short subject = (slot.id == (byte)0xF9) ? (short)-1 :
+		    findAttCertField(ATT_CERT_SUBJECT);
+		final short validity = (slot.id == (byte)0xF9) ? (short)-1 :
+		    findAttCertField(ATT_CERT_VALIDITY);
+		if (subject >= 0 && validity >= 0) {
+			writeAttCertField(subject);
+			writeAttCertField(validity);
+		} else {
+			writeX509DefaultIssuer();
+		}
 
 		/* Subject */
 		wtlv.push(ASN1_SEQ);
@@ -3834,7 +3978,7 @@ public class PivApplet extends Applet {
 			/* Key material */
 			wtlv.push(ASN1_BITSTRING);
 			wtlv.writeByte((byte)0x00);	/* no borrowed bits */
-			wtlv.startReserve((short)33, tempBuf);
+			wtlv.startReserve((short)65, tempBuf);
 			len = ecpub.getW(tempBuf.data(), tempBuf.wpos());
 			wtlv.endReserve(len);
 			wtlv.pop();
@@ -3857,7 +4001,7 @@ public class PivApplet extends Applet {
 			/* Key material */
 			wtlv.push(ASN1_BITSTRING);
 			wtlv.writeByte((byte)0x00);	/* no borrowed bits */
-			wtlv.startReserve((short)49, tempBuf);
+			wtlv.startReserve((short)97, tempBuf);
 			len = ecpub.getW(tempBuf.data(), tempBuf.wpos());
 			wtlv.endReserve(len);
 			wtlv.pop();
@@ -3868,7 +4012,9 @@ public class PivApplet extends Applet {
 		    slot.asymAlg == PIV_ALG_RSA2048) {
 			final RSAPublicKey rpubk =
 			    (RSAPublicKey)slot.asym.getPublic();
-			wtlv.push64k(ASN1_SEQ);
+			/* DER wants the shortest possible length for each tag. */
+			final short rsalen = (short)(rpubk.getSize() / 8);
+			wtlv.push(ASN1_SEQ, (short)(rsalen + 34));
 
 			/* Alg info */
 			wtlv.push(ASN1_SEQ);
@@ -3880,14 +4026,24 @@ public class PivApplet extends Applet {
 			wtlv.pop();
 
 			/* Key material */
-			wtlv.push64k(ASN1_BITSTRING);
+			wtlv.push(ASN1_BITSTRING, (short)(rsalen + 13));
 			wtlv.writeByte((byte)0x00);	/* no borrowed bits */
-			wtlv.push64k(ASN1_SEQ);
+			wtlv.push(ASN1_SEQ, (short)(rsalen + 9));
 
 			/* Modulus */
-			wtlv.push64k(ASN1_INTEGER);
-			wtlv.startReserve((short)257, tempBuf);
-			len = rpubk.getModulus(tempBuf.data(), tempBuf.wpos());
+			wtlv.push(ASN1_INTEGER, (short)(rsalen + 1));
+			/* It's unsigned, so needs a zero byte in front. */
+			wtlv.startReserve((short)(rsalen + 2), tempBuf);
+			final byte[] buf = tempBuf.data();
+			final short wpos = tempBuf.wpos();
+			len = rpubk.getModulus(buf, (short)(wpos + 1));
+			if (buf[(short)(wpos + 1)] < 0) {
+				buf[wpos] = (byte)0;
+				++len;
+			} else {
+				Util.arrayCopyNonAtomic(buf, (short)(wpos + 1),
+				    buf, wpos, len);
+			}
 			wtlv.endReserve(len);
 			wtlv.pop();
 
@@ -3941,25 +4097,8 @@ public class PivApplet extends Applet {
 	writeAttestationCert(PivSlot slot)
 	{
 		final PivSlot atslot = slots[SLOT_F9];
-		final Signature si;
+		final Signature si = getAttestationSigner(atslot);
 		short avail, len;
-
-		if (atslot.asymAlg == PIV_ALG_RSA1024 ||
-		    atslot.asymAlg == PIV_ALG_RSA2048) {
-			if (rsaSha256 != null)
-				si = rsaSha256;
-			else
-				si = rsaSha;
-		} else if (atslot.asymAlg == PIV_ALG_ECCP256 ||
-		    atslot.asymAlg == PIV_ALG_ECCP384) {
-			if (ecdsaSha256 != null)
-				si = ecdsaSha256;
-			else
-				si = ecdsaSha;
-		} else {
-			ISOException.throwIt(ISO7816.SW_INCORRECT_P1P2);
-			return;
-		}
 
 		if (si == null) {
 			ISOException.throwIt(ISO7816.SW_INCORRECT_P1P2);
@@ -3968,9 +4107,35 @@ public class PivApplet extends Applet {
 
 		randData.generateData(certSerial, (short)0,
 		    (short)certSerial.length);
-		certSerial[0] = (byte)(certSerial[0] & (byte)0x7F);
+		/* Positive, and never with a zero byte in front. */
+		certSerial[0] = (byte)((byte)(certSerial[0] & (byte)0x7F) |
+		    (byte)0x40);
 
-		outgoing.reset();
+		/*
+		 * Longest signature and public key. In bytes, RSA uses the
+		 * size of the key for each. EC uses two integers of that size.
+		 */
+		short siglen = (short)(atslot.asym.getPrivate().getSize() / 8);
+		if (atslot.asymAlg != PIV_ALG_RSA1024 &&
+		    atslot.asymAlg != PIV_ALG_RSA2048)
+			siglen = (short)(2 * siglen + 8);
+		short publen = (short)(slot.asym.getPublic().getSize() / 8);
+		if (slot.asymAlg != PIV_ALG_RSA1024 &&
+		    slot.asymAlg != PIV_ALG_RSA2048)
+			publen = (short)(2 * publen + 1);
+
+		/*
+		 * The last command may have left the writer using the APDU
+		 * buffer, which we can't do here: the certificate is too long.
+		 * Everything else of a fixed size comes to less than 256.
+		 */
+		len = (short)((short)256 + siglen + publen);
+		if (slot.id != (byte)0xF9) {
+			len += attCertFieldLen(ATT_CERT_SUBJECT);
+			len += attCertFieldLen(ATT_CERT_VALIDITY);
+		}
+		freeBuffers();
+		wtlv.useChunk(len);
 		wtlv.start(outgoing);
 		writeX509CertInfo(slot);
 		wtlv.end();
@@ -3993,43 +4158,12 @@ public class PivApplet extends Applet {
 		wtlv.push64k(ASN1_SEQ);
 		writeX509CertInfo(slot);
 
-		wtlv.push(ASN1_SEQ);
-//#if PIV_SUPPORT_RSA
-		if (atslot.asymAlg == PIV_ALG_RSA1024 ||
-		    atslot.asymAlg == PIV_ALG_RSA2048) {
-			wtlv.push(ASN1_OID);
-			if (rsaSha256 != null) {
-				wtlv.write(OID_RSA_SHA256, (short)0,
-				    (short)OID_RSA_SHA256.length);
-			} else if (rsaSha != null) {
-				wtlv.write(OID_RSA_SHA, (short)0,
-				    (short)OID_RSA_SHA.length);
-			}
-			wtlv.pop();
-			wtlv.push(ASN1_NULL);
-			wtlv.pop();
-		}
-//#endif
-//#if PIV_SUPPORT_EC
-		if (atslot.asymAlg == PIV_ALG_ECCP256 ||
-		    atslot.asymAlg == PIV_ALG_ECCP384) {
-			wtlv.push(ASN1_OID);
-			if (ecdsaSha256 != null) {
-				wtlv.write(OID_ECDSA_SHA256, (short)0,
-				    (short)OID_ECDSA_SHA256.length);
-			} else if (ecdsaSha != null) {
-				wtlv.write(OID_ECDSA_SHA, (short)0,
-				    (short)OID_ECDSA_SHA.length);
-			}
-			wtlv.pop();
-		}
-//#endif
-		wtlv.pop();
+		writeX509SigAlg(atslot);
 
-		wtlv.push64k(ASN1_BITSTRING);
+		wtlv.push(ASN1_BITSTRING, (short)(siglen + 1));
 		wtlv.writeByte((byte)0x00);	/* no borrowed bits */
-		wtlv.startReserve((short)257, tempBuf);
-		len = si.sign(null, (short)0, (short)0, tempBuf.data(),
+		wtlv.startReserve(siglen, tempBuf);
+		len = si.sign(certSerial, (short)0, (short)0, tempBuf.data(),
 		    tempBuf.wpos());
 		wtlv.endReserve(len);
 		wtlv.pop();

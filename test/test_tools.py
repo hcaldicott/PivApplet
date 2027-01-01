@@ -166,6 +166,18 @@ def test_yubico_reset(yubico):
     verify_pin(yubico, PIN)
 
 
+@pytest.mark.builds(needs="A")
+def test_yubico_attestation(yubico):
+    key = public_key(yubico("-a", "generate", "-s", "9e", "-A", "ECCP256"))
+    f9 = x509.load_pem_x509_certificate(
+        yubico("-a", "read-certificate", "-s", "f9"))
+    cert = x509.load_pem_x509_certificate(yubico("-a", "attest", "-s", "9e"))
+    cert.verify_directly_issued_by(f9)
+    assert cert.public_key() == key
+    oids = {ext.oid.dotted_string for ext in cert.extensions}
+    assert {"1.3.6.1.4.1.41482.3.3", "1.3.6.1.4.1.41482.3.8"} <= oids
+
+
 def test_pivy_list(pivy):
     out = pivy("list").decode()
     assert re.search(f"device: {Reader.name}", out)

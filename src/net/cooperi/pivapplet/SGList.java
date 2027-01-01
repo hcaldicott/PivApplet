@@ -123,6 +123,13 @@ public class SGList implements Readable {
 	}
 
 
+	/* Start with a single chunk of this size, if there is one. */
+	public void
+	useChunk(final short len)
+	{
+		mgr.alloc(len, buffers[0]);
+	}
+
 	public void
 	rewind()
 	{

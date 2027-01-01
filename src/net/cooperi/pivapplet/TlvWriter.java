@@ -66,6 +66,16 @@ public class TlvWriter {
 		scratch.useApdu(offset, len);
 	}
 
+	/*
+	 * Ask for a single chunk to hold this much. Without this, long output
+	 * may end up in more pieces than our scratch SGList can keep track of.
+	 */
+	public void
+	useChunk(final short len)
+	{
+		scratch.useChunk(len);
+	}
+
 	public void
 	free()
 	{
