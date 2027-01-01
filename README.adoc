@@ -167,6 +167,9 @@ $ ant
 The capfile will be output in the `./bin` directory, along with the `.class`
 files (which can be used with jCardSim).
 
+To check the coding style, run `ant lint`. It downloads Checkstyle on first use,
+and applies the rules in `checkstyle.xml` to `src/`.
+
 You can also download pre-built capfiles from the
 https://github.com/arekinath/PivApplet/releases[releases page] here on GitHub.
 

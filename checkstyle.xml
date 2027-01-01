@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE module PUBLIC
+  "-//Checkstyle//DTD Checkstyle Configuration 1.3//EN"
+  "https://checkstyle.org/dtds/configuration_1_3.dtd">
+
+<!--
+  Coding style for the applet source. Run it with "ant lint".
+
+  Checkstyle reads src/ before preprocessing. The branches inside "//#if" are
+  all checked, but those commented out as "/*#if ... */" are only checked for
+  line length and whitespace.
+-->
+<module name="Checker">
+  <property name="charset" value="UTF-8"/>
+  <property name="fileExtensions" value="java"/>
+  <property name="severity" value="error"/>
+  <!-- Tabs are 8 wide. -->
+  <property name="tabWidth" value="8"/>
+
+  <!-- 120 columns. URLs can't be wrapped. -->
+  <module name="LineLength">
+    <property name="max" value="120"/>
+    <property name="ignorePattern" value="^\s*(\*|//) https?://\S+$"/>
+  </module>
+
+  <!-- Every file starts with the MPL notice. -->
+  <module name="RegexpHeader">
+    <property name="header" value="^/\*$\n^ \* This Source Code Form is subject to the terms of the Mozilla Public$\n^ \* License, v\. 2\.0\. If a copy of the MPL was not distributed with this$\n^ \* file, You can obtain one at http://mozilla\.org/MPL/2\.0/\.$"/>
+  </module>
+
+  <module name="NewlineAtEndOfFile"/>
+  <module name="RegexpSingleline">
+    <property name="format" value="\s+$"/>
+    <property name="message" value="Trailing whitespace."/>
+  </module>
+  <module name="RegexpSingleline">
+    <property name="format" value="^\t* {8}"/>
+    <property name="message" value="Indent with tabs, not spaces."/>
+  </module>
+
+  <module name="TreeWalker">
+    <!--
+      Comments are written as /* */. Only preprocessor lines use //#. (Inside
+      "/*#if ... */" a // comment is the only kind that works, and is allowed.)
+    -->
+    <module name="MatchXpath">
+      <property name="id" value="BlockComments"/>
+      <property name="query" value="//SINGLE_LINE_COMMENT[not(./COMMENT_CONTENT[starts-with(@text, '#')])]"/>
+      <message key="matchxpath.match" value="Use a /* */ comment, not //."/>
+    </module>
+
+    <!-- Types the JavaCard classic platform doesn't have, or only optionally. -->
+    <module name="IllegalToken">
+      <property name="id" value="JavaCardTypes"/>
+      <property name="tokens" value="LITERAL_INT, LITERAL_LONG, LITERAL_FLOAT, LITERAL_DOUBLE, LITERAL_CHAR, STRING_LITERAL, NUM_LONG, NUM_FLOAT, NUM_DOUBLE"/>
+      <message key="illegal.token" value="&quot;{0}&quot; is not available on JavaCard."/>
+    </module>
+    <module name="IllegalType">
+      <property name="id" value="JavaCardClasses"/>
+      <property name="illegalClassNames" value="String, StringBuilder, StringBuffer, Integer, Long, Short, Byte, Boolean, Character"/>
+      <message key="illegal.type" value="&quot;{0}&quot; is not available on JavaCard."/>
+    </module>
+
+    <module name="AvoidStarImport"/>
+    <module name="RedundantImport"/>
+    <module name="UnusedImports"/>
+    <module name="EmptyStatement"/>
+    <module name="FallThrough"/>
+    <module name="MissingSwitchDefault"/>
+    <module name="ModifierOrder"/>
+    <module name="OneStatementPerLine"/>
+    <module name="WhitespaceAfter">
+      <property name="tokens" value="COMMA, SEMI"/>
+    </module>
+
+    <!-- Method bodies open on a new line, everything else on the same one. -->
+    <module name="LeftCurly">
+      <property name="id" value="MethodBrace"/>
+      <property name="option" value="nl"/>
+      <property name="tokens" value="METHOD_DEF, CTOR_DEF"/>
+    </module>
+    <module name="LeftCurly">
+      <property name="id" value="Brace"/>
+      <property name="option" value="eol"/>
+      <property name="tokens" value="CLASS_DEF, INTERFACE_DEF, LITERAL_IF, LITERAL_ELSE, LITERAL_FOR, LITERAL_WHILE, LITERAL_DO, LITERAL_SWITCH, LITERAL_TRY, LITERAL_CATCH, LITERAL_FINALLY"/>
+    </module>
+  </module>
+</module>

@@ -293,6 +293,8 @@ public class TlvWriter {
 			scratch.writeByte((byte)0x82);
 			scratch.writeShort(len);
 			break;
+		default:
+			break;
 		}
 
 		scratch.endRewrite();

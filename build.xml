@@ -96,6 +96,32 @@
     </javacard>
   </target>
 
+  <!--
+    CHECKSTYLE_VERSION: the version of Checkstyle used by "ant lint". 9.3 is the
+    last release which runs on JDK 8. Update CHECKSTYLE_SHA256 along with it.
+  -->
+  <property name="CHECKSTYLE_VERSION" value="9.3"/>
+  <property name="CHECKSTYLE_SHA256" value="02ad3307e46059a7c4f8af6c5f61f477bc5fd910e56afb145c45904c95d213ac"/>
+  <property name="checkstyle.jar" value="ext/checkstyle-${CHECKSTYLE_VERSION}-all.jar"/>
+
+  <target name="fetch-checkstyle" description="download checkstyle if needed">
+    <get src="https://github.com/checkstyle/checkstyle/releases/download/checkstyle-${CHECKSTYLE_VERSION}/checkstyle-${CHECKSTYLE_VERSION}-all.jar"
+      dest="${checkstyle.jar}" skipexisting="true"/>
+    <checksum file="${checkstyle.jar}" algorithm="SHA-256"
+      property="${CHECKSTYLE_SHA256}" verifyproperty="checkstyle.ok"/>
+    <fail message="${checkstyle.jar} has the wrong checksum: delete it and try again">
+      <condition><isfalse value="${checkstyle.ok}"/></condition>
+    </fail>
+  </target>
+
+  <target name="lint" depends="fetch-checkstyle" description="check the coding style">
+    <taskdef resource="com/puppycrawl/tools/checkstyle/ant/antlib.xml"
+      classpath="${checkstyle.jar}"/>
+    <checkstyle config="checkstyle.xml">
+      <fileset dir="src/" includes="**/*.java"/>
+    </checkstyle>
+  </target>
+
   <target name="clean" description="clean up">
     <!-- Delete the built applet -->
     <delete dir="bin"/>

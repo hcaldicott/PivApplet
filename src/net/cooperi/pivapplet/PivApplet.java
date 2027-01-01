@@ -36,11 +36,9 @@ import javacardx.apdu.ExtendedLength;
 //#endif
 
 //#if APPLET_EXTLEN
-public class PivApplet extends Applet implements ExtendedLength
-{
+public class PivApplet extends Applet implements ExtendedLength {
 /*#else
-public class PivApplet extends Applet
-{
+public class PivApplet extends Applet {
 #endif*/
 	private static final byte[] PIV_AID = {
 	    (byte)0xa0, (byte)0x00, (byte)0x00, (byte)0x03, (byte)0x08,
@@ -664,14 +662,14 @@ public class PivApplet extends Applet
 		final byte key = buffer[ISO7816.OFFSET_P2];
 		final PivSlot slot;
 
-		// PIN_P2 || PUK_P2
+		/* PIN_P2 || PUK_P2 */
 		if (key == (byte)0x80 || key == (byte)0x81) {
 			outgoing.reset();
 			wtlv.start(outgoing);
 			outgoingLe = apdu.setOutgoing();
 			wtlv.useApdu((short)0, outgoingLe);
 
-			// Tag 0x05, one byte, whether the PIN or PUK is default
+			/* Tag 0x05, one byte, whether the PIN or PUK is default */
 			wtlv.writeTagRealLen((byte)0x05, (short)1);
 			if (key == (byte)0x80 && pivPinIsDefault)
 				wtlv.writeByte((byte)1);
@@ -680,7 +678,7 @@ public class PivApplet extends Applet
 			else
 				wtlv.writeByte((byte)0);
 
-			// Tag 0x06, two bytes, [total number of retries] [remaining retries]
+			/* Tag 0x06, two bytes, [total number of retries] [remaining retries] */
 			wtlv.writeTagRealLen((byte)0x06, (short)2);
 			if (key == (byte)0x80) {
 				wtlv.writeByte(pinRetries);
@@ -722,7 +720,7 @@ public class PivApplet extends Applet
 		outgoingLe = apdu.setOutgoing();
 		wtlv.useApdu((short)0, outgoingLe);
 
-		// Tag 0x01, one byte, [algo]
+		/* Tag 0x01, one byte, [algo] */
 		if (slot.asym != null) {
 			wtlv.writeTagRealLen((byte)0x01, (short)1);
 			wtlv.writeByte(slot.asymAlg);
@@ -732,7 +730,7 @@ public class PivApplet extends Applet
 		}
 
 		if (key == (byte)0x9B) {
-			// Tag 0x05, one byte, whether the management key is default
+			/* Tag 0x05, one byte, whether the management key is default */
 			wtlv.writeTagRealLen((byte)0x05, (short)1);
 			if (mgmtKeyIsDefault)
 				wtlv.writeByte((byte)1);
@@ -740,7 +738,7 @@ public class PivApplet extends Applet
 				wtlv.writeByte((byte)0);
 		}
 
-		// Tag 0x02, two bytes, PIN and touch policy (never)
+		/* Tag 0x02, two bytes, PIN and touch policy (never) */
 		wtlv.writeTagRealLen((byte)0x02, (short)2);
 		wtlv.writeByte(slot.pinPolicy);
 		wtlv.writeByte((byte)0x01);
@@ -1161,6 +1159,8 @@ public class PivApplet extends Applet
 					return;
 				}
 				tlv.end();
+				break;
+			default:
 				break;
 			}
 		}
@@ -1745,6 +1745,8 @@ public class PivApplet extends Applet
 					return;
 				}
 				break;
+			default:
+				break;
 			}
 
 			final AESKey ak;
@@ -2034,6 +2036,8 @@ public class PivApplet extends Applet
 		case PIV_ALG_RSA2048:
 			cLen = (short)256;
 			break;
+		default:
+			break;
 		}
 		if (!bufmgr.alloc(cLen, outBuf)) {
 			ISOException.throwIt(ISO7816.SW_FILE_FULL);
@@ -2105,6 +2109,8 @@ public class PivApplet extends Applet
 			break;
 		case PIV_ALG_ECCP384:
 			cLen = (short)107;
+			break;
+		default:
 			break;
 		}
 
@@ -2305,6 +2311,8 @@ public class PivApplet extends Applet
 			processGenAuthSym(apdu, slot, alg, key, input,
 			    wanted, tag, hasChal, hasWitness, hasResp);
 			return;
+		default:
+			break;
 		}
 
 		/*

@@ -11,8 +11,8 @@ package net.cooperi.pivapplet;
 import javacard.security.ECKey;
 
 public class ECParams {
-	public final static byte ALG_ECDSA_SHA_256 = (byte)33;
-	public final static byte ALG_ECDSA_SHA_384 = (byte)34;
+	public static final byte ALG_ECDSA_SHA_256 = (byte)33;
+	public static final byte ALG_ECDSA_SHA_384 = (byte)34;
 
 //#if PIV_SUPPORT_EC
 	public static final byte[] nistp256_p = {
@@ -64,14 +64,16 @@ public class ECParams {
 	    (byte)0x5e, (byte)0xce, (byte)0xcb, (byte)0xb6, (byte)0x40,
 	    (byte)0x68, (byte)0x37, (byte)0xbf, (byte)0x51, (byte)0xf5
 	};
-	public static void setCurveParametersP256(ECKey eckey) {
+	public static void
+	setCurveParametersP256(ECKey eckey)
+	{
 		eckey.setFieldFP(
 		    nistp256_p, (short)0, (short)(nistp256_p.length));
 		eckey.setA(nistp256_a, (short)0, (short)(nistp256_a.length));
 		eckey.setB(nistp256_b, (short)0, (short)(nistp256_b.length));
 		eckey.setG(nistp256_G, (short)0, (short)(nistp256_G.length));
 		eckey.setR(nistp256_R, (short)0, (short)(nistp256_R.length));
-		//eckey.setK((short)1);
+		/* eckey.setK((short)1); */
 	}
 
 	public static final byte[] nistp384_p = {
@@ -144,14 +146,16 @@ public class ECParams {
 		(byte)0x43, (byte)0x1d, (byte)0x7c, (byte)0x90, (byte)0xea,
 		(byte)0xe, (byte)0x5f
 	    };
-	    public static void setCurveParametersP384(ECKey eckey) {
+	public static void
+	setCurveParametersP384(ECKey eckey)
+	{
 		eckey.setFieldFP(
 		    nistp384_p, (short)0, (short)(nistp384_p.length));
 		eckey.setA(nistp384_a, (short)0, (short)(nistp384_a.length));
 		eckey.setB(nistp384_b, (short)0, (short)(nistp384_b.length));
 		eckey.setG(nistp384_G, (short)0, (short)(nistp384_G.length));
 		eckey.setR(nistp384_R, (short)0, (short)(nistp384_R.length));
-		//eckey.setK((short)1);
+		/* eckey.setK((short)1); */
 	}
 //#endif
 }

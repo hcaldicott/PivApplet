@@ -9,8 +9,6 @@
 package net.cooperi.pivapplet;
 
 import javacard.framework.JCSystem;
-import javacard.framework.Util;
-import javacard.framework.OwnerPIN;
 
 import javacard.security.KeyPair;
 import javacard.security.SecretKey;
