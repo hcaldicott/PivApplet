@@ -50,7 +50,7 @@ public class TransientBuffer implements Buffer {
 		return (state[ST_FLAGS] != (short)0);
 	}
 
-	/* Do we own a chunk from a BaseBuffer (not just a slice of something)? */
+	/* Do we own a chunk from a BaseBuffer (not just a slice of one)? */
 	public boolean
 	isFromBase()
 	{

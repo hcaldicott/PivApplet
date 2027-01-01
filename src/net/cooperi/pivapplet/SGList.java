@@ -290,7 +290,7 @@ public class SGList implements Readable {
 			return;
 		}
 
-		/* Leave the pointer on a real buffer, so reset() still works. */
+		/* Leave the pointer on a real buffer, so reset() works. */
 		state[WPTR_BUF] = (short)(maxBufs - 1);
 		ISOException.throwIt(PivApplet.SW_RESERVE_FAILURE);
 	}

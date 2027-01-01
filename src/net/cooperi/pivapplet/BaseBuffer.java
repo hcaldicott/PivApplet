@@ -127,10 +127,10 @@ public class BaseBuffer {
 		}
 
 /*#if APPLET_LOW_TRANSIENT
-		// Take all we can. The FEITIAN A40CR has been tested with no RAM
-		// free: it could still generate and use RSA-2048, P-256 and
-		// P-384 keys. Chunks are split 16 ways, so keep to a multiple
-		// of 16.
+		// Take all we can. The FEITIAN A40CR has been tested with no
+		// RAM free: it could still generate and use RSA-2048, P-256
+		// and P-384 keys. Chunks are split 16 ways, so keep to a
+		// multiple of 16.
 		short size = JCSystem.getAvailableMemory(
 		    JCSystem.MEMORY_TYPE_TRANSIENT_DESELECT);
 		if (size > RAM_ALLOC_MAX)

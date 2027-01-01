@@ -380,7 +380,10 @@ public class PivApplet extends Applet
 		 */
 		boolean oneSigner = (ecdsaSha384 != null);
 //#if YKPIV_ATTESTATION
-		/* Attestation hashes on the card, which needs a matching signer. */
+		/*
+		 * Attestation hashes on the card, which needs a matching
+		 * signer.
+		 */
 		oneSigner = false;
 //#endif
 		if (!oneSigner) {
@@ -388,14 +391,16 @@ public class PivApplet extends Applet
 				ecdsaSha = Signature.getInstance(
 				    Signature.ALG_ECDSA_SHA, useResetMem);
 			} catch (CryptoException ex) {
-				if (ex.getReason() != CryptoException.NO_SUCH_ALGORITHM)
+				if (ex.getReason() !=
+				    CryptoException.NO_SUCH_ALGORITHM)
 					throw (ex);
 			}
 			try {
 				ecdsaSha256 = Signature.getInstance(
 				    ECParams.ALG_ECDSA_SHA_256, useResetMem);
 			} catch (CryptoException ex) {
-				if (ex.getReason() != CryptoException.NO_SUCH_ALGORITHM)
+				if (ex.getReason() !=
+				    CryptoException.NO_SUCH_ALGORITHM)
 					throw (ex);
 			}
 		}
@@ -797,12 +802,14 @@ public class PivApplet extends Applet
 			}
 //#if PIV_CERT_METADATA_FALLBACK
 			if (slot.certState == PivSlot.CERT_PENDING) {
-				ISOException.throwIt(ISO7816.SW_FUNC_NOT_SUPPORTED);
+				ISOException.throwIt(
+				    ISO7816.SW_FUNC_NOT_SUPPORTED);
 				return;
 			}
 //#endif
 			if (!slot.asym.getPublic().isInitialized()) {
-				ISOException.throwIt(ISO7816.SW_FUNC_NOT_SUPPORTED);
+				ISOException.throwIt(
+				    ISO7816.SW_FUNC_NOT_SUPPORTED);
 				return;
 			}
 		}
@@ -867,7 +874,8 @@ public class PivApplet extends Applet
 			case PIV_ALG_ECCP384:
 				ECPublicKey epubk =
 				    (ECPublicKey)slot.asym.getPublic();
-				final short eclen = (short)(epubk.getSize() / 4);
+				final short eclen =
+				    (short)(epubk.getSize() / 4);
 
 				wtlv.push((byte)0x04, (short)(eclen + 4));
 				wtlv.push((byte)0x86, (short)(eclen + 1));
@@ -1810,7 +1818,8 @@ public class PivApplet extends Applet
 			importXY.init(slot.asym.getPrivate());
 			final short len = importXY.generateSecret(base,
 			    (short)0, (short)base.length, scratch, (short)0);
-			if (len == (short)base.length && scratch[0] == (byte)0x04) {
+			if (len == (short)base.length &&
+			    scratch[0] == (byte)0x04) {
 				pub.setW(scratch, (short)0, len);
 				return;
 			}
@@ -1818,11 +1827,13 @@ public class PivApplet extends Applet
 			/*
 			 * Older cards may only implement X-only key agreement.
 			 */
-			if (ex.getReason() != CryptoException.NO_SUCH_ALGORITHM &&
+			if (ex.getReason() !=
+			    CryptoException.NO_SUCH_ALGORITHM &&
 			    ex.getReason() != CryptoException.ILLEGAL_VALUE)
 				throw (ex);
 		} catch (SystemException ex) {
-			if (ex.getReason() != SystemException.NO_TRANSIENT_SPACE &&
+			if (ex.getReason() !=
+			    SystemException.NO_TRANSIENT_SPACE &&
 			    ex.getReason() != SystemException.NO_RESOURCE)
 				throw (ex);
 		}
@@ -2379,7 +2390,7 @@ public class PivApplet extends Applet
 		out.reset();
 		out.write(cLen);
 
-		/* Unless out is only a slice of it, we're done with the input. */
+		/* Unless out is a slice of it, we're done with the input. */
 		if (out.isFromBase())
 			incoming.resetAndFree();
 
@@ -2421,11 +2432,11 @@ public class PivApplet extends Applet
 	 * Signs the hash in tempBuf, writing the signature to outBuf.
 	 *
 	 * The card insists on a hash of exactly the signer's own length. If we
-	 * have a shorter one, pad it so that the value signed is the same. ECDSA
-	 * takes the leftmost bits of the hash, up to the size of the curve, as
-	 * an integer (FIPS 186-5 6.4.1, SEC 1 4.1.3). So zeros to the left, up
-	 * to the size of the curve, don't change the integer, and any bytes
-	 * after that are ignored.
+	 * have a shorter one, pad it so that the value signed is the same.
+	 * ECDSA takes the leftmost bits of the hash, up to the size of the
+	 * curve, as an integer (FIPS 186-5 6.4.1, SEC 1 4.1.3). So zeros to the
+	 * left, up to the size of the curve, don't change the integer, and any
+	 * bytes after that are ignored.
 	 */
 	private short
 	signHash(final Signature si, final APDU apdu, final byte alg,
