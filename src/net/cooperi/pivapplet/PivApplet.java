@@ -167,7 +167,18 @@ public class PivApplet extends Applet
 
 	private byte[] challenge = null;
 	private boolean[] chalValid = null;
-	private byte[] iv = null;
+
+	/*
+	 * Security status. This is the same for every slot with a given PIN
+	 * policy, so it's kept once here rather than in each slot.
+	 */
+	private static final byte F_ADMIN = (byte)0;
+	private static final byte F_PIN = (byte)1;
+	private static final byte F_PIN_ALWAYS = (byte)2;
+	private static final byte F_AFTER_VERIFY = (byte)3;
+	private static final byte MAX_FLAGS = (byte)(F_AFTER_VERIFY + 1);
+	private boolean[] flags = null;
+
 	private byte[] certSerial = null;
 
 	private byte[] guid = null;
@@ -381,7 +392,7 @@ public class PivApplet extends Applet
 		    JCSystem.CLEAR_ON_DESELECT);
 		chalValid = JCSystem.makeTransientBooleanArray((short)1,
 		    JCSystem.CLEAR_ON_DESELECT);
-		iv = JCSystem.makeTransientByteArray((short)16,
+		flags = JCSystem.makeTransientBooleanArray((short)MAX_FLAGS,
 		    JCSystem.CLEAR_ON_DESELECT);
 
 		guid = new byte[16];
@@ -623,18 +634,24 @@ public class PivApplet extends Applet
 	private void
 	lockPINAlwaysSlots()
 	{
-		for (short idx = (short)0; idx < MAX_SLOTS; ++idx) {
-			final PivSlot slot = slots[idx];
-			if (slot == null)
-				continue;
-			if (slot.pinPolicy != PivSlot.P_ALWAYS)
-				continue;
-			if (slot.flags[PivSlot.F_UNLOCKED] &&
-			    slot.flags[PivSlot.F_AFTER_VERIFY]) {
-				slot.flags[PivSlot.F_UNLOCKED] = false;
-			} else if (slot.flags[PivSlot.F_UNLOCKED]) {
-				slot.flags[PivSlot.F_AFTER_VERIFY] = true;
-			}
+		if (!flags[F_PIN_ALWAYS])
+			return;
+		if (flags[F_AFTER_VERIFY])
+			flags[F_PIN_ALWAYS] = false;
+		else
+			flags[F_AFTER_VERIFY] = true;
+	}
+
+	private boolean
+	isUnlocked(final PivSlot slot)
+	{
+		switch (slot.pinPolicy) {
+		case PivSlot.P_NEVER:
+			return (true);
+		case PivSlot.P_ALWAYS:
+			return (flags[F_PIN_ALWAYS]);
+		default:
+			return (flags[F_PIN]);
 		}
 	}
 
@@ -1125,7 +1142,7 @@ public class PivApplet extends Applet
 			return;
 		}
 
-		if (!slots[SLOT_9B].flags[PivSlot.F_UNLOCKED]) {
+		if (!flags[F_ADMIN]) {
 			ISOException.throwIt(
 			    ISO7816.SW_SECURITY_STATUS_NOT_SATISFIED);
 			return;
@@ -1393,7 +1410,7 @@ public class PivApplet extends Applet
 		alg = buffer[ISO7816.OFFSET_P1];
 		key = buffer[ISO7816.OFFSET_P2];
 
-		if (!slots[SLOT_9B].flags[PivSlot.F_UNLOCKED]) {
+		if (!flags[F_ADMIN]) {
 			ISOException.throwIt(
 			    ISO7816.SW_SECURITY_STATUS_NOT_SATISFIED);
 			return;
@@ -1903,7 +1920,7 @@ public class PivApplet extends Applet
 			return;
 		}
 
-		if (!slots[SLOT_9B].flags[PivSlot.F_UNLOCKED]) {
+		if (!flags[F_ADMIN]) {
 			ISOException.throwIt(
 			    ISO7816.SW_SECURITY_STATUS_NOT_SATISFIED);
 			return;
@@ -2098,8 +2115,7 @@ public class PivApplet extends Applet
 					tlv.skip();
 				}
 
-				ci.init(slot.sym, Cipher.MODE_DECRYPT, iv,
-				    (short)0, len);
+				ci.init(slot.sym, Cipher.MODE_DECRYPT);
 				tlv.read(tempBuf, len);
 				if (!bufmgr.alloc(len, outBuf)) {
 					ISOException.throwIt(
@@ -2124,7 +2140,7 @@ public class PivApplet extends Applet
 			}
 
 			if (comp == 0) {
-				slot.flags[PivSlot.F_UNLOCKED] = true;
+				flags[F_ADMIN] = true;
 			} else {
 				tlv.abort();
 				ISOException.throwIt(ISO7816.SW_WRONG_DATA);
@@ -2180,8 +2196,7 @@ public class PivApplet extends Applet
 			wtlv.push((byte)0x7C);
 
 			wtlv.push(GA_TAG_WITNESS);
-			ci.init(slot.sym, Cipher.MODE_ENCRYPT, iv,
-			    (short)0, len);
+			ci.init(slot.sym, Cipher.MODE_ENCRYPT);
 			wtlv.startReserve(len, tempBuf);
 			cLen = ci.doFinal(challenge, (short)0, len,
 			    tempBuf.data(), tempBuf.wpos());
@@ -2200,7 +2215,7 @@ public class PivApplet extends Applet
 				return;
 			}
 
-			if (!slot.flags[PivSlot.F_UNLOCKED]) {
+			if (!flags[F_ADMIN]) {
 				tlv.abort();
 				ISOException.throwIt(
 				    ISO7816.SW_SECURITY_STATUS_NOT_SATISFIED);
@@ -2225,8 +2240,7 @@ public class PivApplet extends Applet
 				ISOException.throwIt(ISO7816.SW_FILE_FULL);
 				return;
 			}
-			ci.init(slot.sym, Cipher.MODE_ENCRYPT,
-			    iv, (short)0, len);
+			ci.init(slot.sym, Cipher.MODE_ENCRYPT);
 			cLen = ci.doFinal(tempBuf.data(),
 			    tempBuf.rpos(), sLen,
 			    outBuf.data(), outBuf.wpos());
@@ -2467,8 +2481,7 @@ public class PivApplet extends Applet
 			return;
 		}
 
-		if (slot.pinPolicy != PivSlot.P_NEVER &&
-		    !slot.flags[PivSlot.F_UNLOCKED]) {
+		if (!isUnlocked(slot)) {
 			ISOException.throwIt(
 			    ISO7816.SW_SECURITY_STATUS_NOT_SATISFIED);
 			return;
@@ -2856,7 +2869,7 @@ public class PivApplet extends Applet
 		final byte pinTries = buffer[ISO7816.OFFSET_P1];
 		final byte pukTries = buffer[ISO7816.OFFSET_P2];
 
-		if (!slots[SLOT_9B].flags[PivSlot.F_UNLOCKED]) {
+		if (!flags[F_ADMIN]) {
 			ISOException.throwIt(
 			    ISO7816.SW_SECURITY_STATUS_NOT_SATISFIED);
 			return;
@@ -2994,7 +3007,7 @@ public class PivApplet extends Applet
 			return;
 		}
 
-		if (!slots[SLOT_9B].flags[PivSlot.F_UNLOCKED]) {
+		if (!flags[F_ADMIN]) {
 			tlv.abort();
 			ISOException.throwIt(
 			    ISO7816.SW_SECURITY_STATUS_NOT_SATISFIED);
@@ -3245,17 +3258,11 @@ public class PivApplet extends Applet
 	private void
 	syncSecurityStatus()
 	{
-		short idx;
+		final boolean valid = pivPin.isValidated();
 
-		for (idx = (short)0; idx < MAX_SLOTS; ++idx) {
-			final PivSlot slot = slots[idx];
-			if (slot == null)
-				continue;
-			if (idx == SLOT_9B)
-				continue;
-			slot.flags[PivSlot.F_UNLOCKED] = pivPin.isValidated();
-			slot.flags[PivSlot.F_AFTER_VERIFY] = false;
-		}
+		flags[F_PIN] = valid;
+		flags[F_PIN_ALWAYS] = valid;
+		flags[F_AFTER_VERIFY] = false;
 	}
 
 	private void
