@@ -279,26 +279,25 @@ public class TlvWriter {
 		scratch.rewriteAt(stackBuf[s[PTR]], stackOff[s[PTR]]);
 
 		final short len;
-		switch (scratch.peekByteW()) {
+		switch (scratch.peekRewrite()) {
 		case (byte)0x00:
 			len = (short)(curOff - (short)(off + 1));
-			scratch.writeByte((byte)len);
+			scratch.rewriteByte((byte)len);
 			break;
 		case (byte)0x81:
 			len = (short)(curOff - (short)(off + 2));
-			scratch.writeByte((byte)0x81);
-			scratch.writeByte((byte)len);
+			scratch.rewriteByte((byte)0x81);
+			scratch.rewriteByte((byte)len);
 			break;
 		case (byte)0x82:
 			len = (short)(curOff - (short)(off + 3));
-			scratch.writeByte((byte)0x82);
-			scratch.writeShort(len);
+			scratch.rewriteByte((byte)0x82);
+			scratch.rewriteByte((byte)(len >> 8));
+			scratch.rewriteByte((byte)len);
 			break;
 		default:
 			break;
 		}
-
-		scratch.endRewrite();
 	}
 
 	public void

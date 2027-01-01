@@ -31,9 +31,9 @@ public class SGList implements Readable {
 	private static final byte WPTR_TOTOFF = 1;
 	private static final byte RPTR_BUF = 2;
 	private static final byte RPTR_TOTOFF = 3;
-	private static final byte OWPTR_BUF = 4;
-	private static final byte OWPTR_WPOS = 5;
-	private static final byte STATE_MAX = OWPTR_WPOS;
+	private static final byte RWPTR_BUF = 4;
+	private static final byte RWPTR_WPOS = 5;
+	private static final byte STATE_MAX = RWPTR_WPOS;
 
 	private final BufferManager mgr;
 	private final short maxBufs;
@@ -152,30 +152,46 @@ public class SGList implements Readable {
 		return (state[WPTR_TOTOFF]);
 	}
 
+	/*
+	 * Go back to change bytes which were already written, starting at the
+	 * given buffer and position. They might carry on into the next buffer.
+	 * This never moves the write pointer, so there's nothing to put back
+	 * afterwards, even if something goes wrong.
+	 */
 	public void
 	rewriteAt(final short buf, final short wpos)
 	{
-		if (state[OWPTR_BUF] != 0 || state[OWPTR_WPOS] != 0) {
-			ISOException.throwIt(PivApplet.SW_BAD_REWRITE);
-			return;
+		state[RWPTR_BUF] = buf;
+		state[RWPTR_WPOS] = wpos;
+	}
+
+	private Buffer
+	rewriteBuf()
+	{
+		while (state[RWPTR_WPOS] >= buffers[state[RWPTR_BUF]].wpos()) {
+			if (state[RWPTR_BUF] >= state[WPTR_BUF]) {
+				ISOException.throwIt(PivApplet.SW_BAD_REWRITE);
+				return (null);
+			}
+			state[RWPTR_BUF]++;
+			state[RWPTR_WPOS] = buffers[state[RWPTR_BUF]].offset();
 		}
-		state[OWPTR_BUF] = state[WPTR_BUF];
-		state[OWPTR_WPOS] = buffers[buf].wpos();
-		state[WPTR_BUF] = buf;
-		buffers[buf].jumpWpos(wpos);
+		return (buffers[state[RWPTR_BUF]]);
+	}
+
+	public byte
+	peekRewrite()
+	{
+		final Buffer buf = rewriteBuf();
+		return (buf.data()[state[RWPTR_WPOS]]);
 	}
 
 	public void
-	endRewrite()
+	rewriteByte(final byte val)
 	{
-		if (state[OWPTR_BUF] == 0 && state[OWPTR_WPOS] == 0) {
-			ISOException.throwIt(PivApplet.SW_BAD_REWRITE);
-			return;
-		}
-		buffers[state[WPTR_BUF]].jumpWpos(state[OWPTR_WPOS]);
-		state[WPTR_BUF] = state[OWPTR_BUF];
-		state[OWPTR_BUF] = (short)0;
-		state[OWPTR_WPOS] = (short)0;
+		final Buffer buf = rewriteBuf();
+		buf.data()[state[RWPTR_WPOS]] = val;
+		state[RWPTR_WPOS]++;
 	}
 
 	private short
@@ -232,8 +248,7 @@ public class SGList implements Readable {
 	{
 		final TransientBuffer buf = buffers[state[WPTR_BUF]];
 		buf.write(take);
-		if (state[OWPTR_BUF] == 0 && state[OWPTR_WPOS] == 0)
-			state[WPTR_TOTOFF] += take;
+		state[WPTR_TOTOFF] += take;
 		if (buf.available() == 0) {
 			buf.expand(MIN_ALLOC_LEN);
 			if (buf.available() == 0 &&
@@ -403,14 +418,6 @@ public class SGList implements Readable {
 		}
 		return (buf.data()[buf.rpos()]);
 	}
-
-	public byte
-	peekByteW()
-	{
-		final Buffer buf = buffers[state[WPTR_BUF]];
-		return (buf.data()[buf.wpos()]);
-	}
-
 
 	public byte
 	readByte()
