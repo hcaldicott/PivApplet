@@ -253,7 +253,7 @@ public class BufferManager {
 				continue;
 
 			if (buffer.setMaskIfAvailable(mask)) {
-				buf.allocFromBase(buffer, offset, mask, size);
+				buf.allocFromBase(buffer, offset, size);
 				return (true);
 			}
 		}
@@ -299,7 +299,7 @@ public class BufferManager {
 			return (false);
 
 		buffer.setMask(nmask);
-		buf.expandFromBase(nmask, size);
+		buf.expandFromBase(size);
 		return (true);
 	}
 }
