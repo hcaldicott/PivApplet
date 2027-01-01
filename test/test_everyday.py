@@ -26,6 +26,8 @@ WRONG_PUK = "11111111"
 TRIES = 5
 PUK_TRIES = 3
 
+INS_RESET = 0xFB
+
 
 def block_pin(session):
     for left in reversed(range(TRIES)):
@@ -100,6 +102,26 @@ def test_change_puk(session):
     session.unblock_pin(new, PIN)
     session.verify_pin(PIN)
     session.change_puk(new, PUK)
+
+
+def test_reset_needs_blocked_pins(session, build):
+    """A reset needs both the PIN and the PUK to be blocked."""
+    def reset():
+        session.protocol.send_apdu(0, INS_RESET, 0, 0)
+
+    slot, alg = SLOT.AUTHENTICATION, build.algs[0]
+    key = generate(session, slot, alg)
+    session.verify_pin(PIN)
+    session.put_certificate(slot, self_signed(session, slot, key))
+    expect_status(SECURITY_STATUS, reset)
+    block_pin(session)
+    expect_status(SECURITY_STATUS, reset)
+    for left in reversed(range(PUK_TRIES)):
+        expect_bad_pin(left, session.unblock_pin, WRONG_PUK, PIN)
+    expect_bad_pin(0, session.unblock_pin, PUK, PIN)
+    reset()
+    session.verify_pin(PIN)
+    expect_status(NOT_FOUND, session.get_object, OBJECT_ID.AUTHENTICATION)
 
 
 def test_change_management_key(session, build):

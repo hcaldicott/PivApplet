@@ -156,6 +156,16 @@ def test_yubico_puk(yubico):
     yubico("-a", "change-puk", "-P", new, "-N", PUK)
 
 
+def test_yubico_reset(yubico):
+    block_pin(yubico)
+    yubico("-a", "reset", ok=False)
+    for _ in range(5):
+        unblock_pin(yubico, "11111111", ok=False)
+    unblock_pin(yubico, PUK, ok=False)
+    yubico("-a", "reset")
+    verify_pin(yubico, PIN)
+
+
 def test_pivy_list(pivy):
     out = pivy("list").decode()
     assert re.search(f"device: {Reader.name}", out)

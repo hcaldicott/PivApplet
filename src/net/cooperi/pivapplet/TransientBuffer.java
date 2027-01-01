@@ -146,8 +146,11 @@ public class TransientBuffer implements Buffer {
 		if (parent != null)
 			parent.clearMask(state[ST_MASK]);
 
-		ptrs[PTR_PARENT] = null;
-		ptrs[PTR_BUF] = null;
+		if (ptrs[PTR_PARENT] != null)
+			ptrs[PTR_PARENT] = null;
+		if (ptrs[PTR_BUF] != null)
+			ptrs[PTR_BUF] = null;
+		state[ST_MASK] = 0;
 		state[ST_BEGIN] = 0;
 		state[ST_END] = 0;
 		state[ST_RPOS] = 0;

@@ -58,7 +58,8 @@ binding. A direct YubiKit client can use `put_key`, then
 
 A mismatch returns `6A80` and preserves the previous verified association.
 A replacement key hides the previous certificate while the new key is pending.
-Deletion withdraws fallback metadata until a matching certificate is written
-again. The applet stages the incoming certificate separately, so allow space
+Deleting the certificate keeps the verified public key and its metadata.
+On cards with object deletion, the applet then releases the old certificate
+and the proof. The applet stages the incoming certificate separately, so allow space
 for the old and new objects during renewal. A provider that cannot create
 the internal proof may still support signing with metadata unavailable.

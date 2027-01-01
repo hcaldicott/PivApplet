@@ -71,6 +71,12 @@ public class TlvWriter {
 		scratch.useApdu(offset, len);
 	}
 
+	public void
+	free()
+	{
+		scratch.resetAndFree();
+	}
+
 	private void
 	saveStackFrame()
 	{

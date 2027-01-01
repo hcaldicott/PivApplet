@@ -129,7 +129,29 @@ def check_cert(session, key, slot, alg):
     assert session.get_certificate(slot) == renewal
     session.delete_certificate(slot)
     expect_status(NOT_FOUND, session.get_certificate, slot)
-    expect_status(NOT_SUPPORTED, session.get_slot_metadata, slot)
+    assert session.get_slot_metadata(slot).public_key == key.public_key()
     expect_status(WRONG_DATA, session.put_certificate, slot, wrong)
     session.put_certificate(slot, cert)
     assert session.get_slot_metadata(slot).public_key == key.public_key()
+
+
+@pytest.mark.parametrize("key_type, flag", [
+    (MANAGEMENT_KEY_TYPE.TDES, "D"), (MANAGEMENT_KEY_TYPE.AES256, "a")],
+    ids=["TDES", "AES256"])
+def test_reset(session, build, key_type, flag):
+    """A reset must bring back the default management key and PIN."""
+    if flag not in build.flags:
+        pytest.skip(f"no {key_type.name} in this build")
+    slot, alg = SLOT.SIGNATURE, build.algs[0]
+    session.authenticate(DEFAULT_MANAGEMENT_KEY)
+    session.put_key(slot, new_key(alg))
+    session.set_management_key(key_type, os.urandom(key_type.key_len))
+    session.reset()
+    session.authenticate(DEFAULT_MANAGEMENT_KEY)
+    session.verify_pin(PIN)
+    expect_status(NO_REFERENCE, session.get_slot_metadata, slot)
+    key = new_key(alg)
+    session.put_key(slot, key)
+    session.verify_pin(PIN)
+    sign(session, slot, alg)(key.public_key())
+    expect_status(SECURITY_STATUS, sign, session, slot, alg)
