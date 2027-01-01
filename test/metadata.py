@@ -8,7 +8,7 @@ import subprocess
 import sys
 
 from cryptography import x509
-from cryptography.hazmat.primitives.asymmetric import ec, rsa
+from cryptography.hazmat.primitives.asymmetric import ec, padding, rsa
 from cryptography.hazmat.primitives import hashes
 from yubikit.core import TRANSPORT, Tlv
 from yubikit.core.smartcard import AID, ApduError
@@ -177,6 +177,41 @@ def check_reset(session, key_type):
     print("PASS reset with management key", key_type.name)
 
 
+def check_failed_generate(session, alg):
+    """A GENERATE which fails must leave the existing key and its PIN alone."""
+    slot = SLOT.SIGNATURE
+    session.authenticate(DEFAULT_MANAGEMENT_KEY)
+    key = session.generate_key(slot, alg, pin_policy=PIN_POLICY.ALWAYS)
+    args = ([padding.PKCS1v15(), hashes.SHA256()] if alg == KEY_TYPE.RSA2048
+            else [ec.ECDSA(hashes.SHA256())])
+    sign = lambda: session.sign(slot, alg, b"test", hashes.SHA256(),
+                                *args[:-1])
+    never = bytes(Tlv(0xAA, bytes([PIN_POLICY.NEVER])))
+    good_alg = bytes(Tlv(0x80, bytes([alg])))
+    for name, status, body in (
+            ("no algorithm", 0x6A80, never),
+            ("unknown algorithm", 0x6A80, never + bytes(Tlv(0x80, b"\x55"))),
+            ("bad algorithm length", 0x6A80,
+             never + bytes(Tlv(0x80, b"\x11\x11"))),
+            ("bad touch policy", 0x6A81,
+             good_alg + never + bytes(Tlv(0xAB, b"\x02"))),
+            ("bad PIN policy", 0x6A81,
+             good_alg + never + bytes(Tlv(0xAA, b"\x09")))):
+        before = metadata(session, slot)
+        expect_status(status, lambda: session.protocol.send_apdu(
+            0, 0x47, 0, slot, bytes(Tlv(0xAC, body))))
+        assert metadata(session, slot) == before, name
+        expect_status(0x6982, sign)
+    session.verify_pin("123456")
+    key.verify(sign(), b"test", *args)
+    # A policy in a command which works must still be applied.
+    key = session.generate_key(slot, alg, pin_policy=PIN_POLICY.NEVER)
+    assert session.get_slot_metadata(slot).pin_policy == PIN_POLICY.NEVER
+    session.protocol.select(AID.PIV)
+    key.verify(sign(), b"test", *args)
+    print("PASS failed generate keeps PIN policy", alg.name)
+
+
 def check_repeated_writes(session):
     session.authenticate(DEFAULT_MANAGEMENT_KEY)
     for size in (1800, 2000, 2100, 200, 2100):
@@ -199,6 +234,13 @@ if __name__ == "__main__":
             for key_type in (MANAGEMENT_KEY_TYPE.TDES,
                              MANAGEMENT_KEY_TYPE.AES256):
                 check_reset(session, key_type)
+            label = Tlv.parse_dict(Tlv.unpack(
+                0x61, session.protocol.select(AID.PIV)))[0x50]
+            algs = [KEY_TYPE.ECCP256, KEY_TYPE.ECCP384]
+            if b"R" in label.split(b"/")[-1]:
+                algs.append(KEY_TYPE.RSA2048)
+            for alg in algs:
+                check_failed_generate(session, alg)
             check_repeated_writes(session)
         finally:
             process.stdin.close()

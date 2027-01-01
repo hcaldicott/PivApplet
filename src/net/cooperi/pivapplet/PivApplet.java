@@ -1185,6 +1185,13 @@ public class PivApplet extends Applet
 			return;
 		}
 
+		/*
+		 * Don't touch the slot's own policy until there's a new key for
+		 * it to apply to. Otherwise a command that fails part way could
+		 * turn off the PIN for the existing key.
+		 */
+		byte pinPolicy = slot.pinPolicy;
+
 		while (!tlv.atEnd()) {
 			tag = tlv.readTag();
 			switch (tag) {
@@ -1224,20 +1231,20 @@ public class PivApplet extends Applet
 				switch (tag) {
 				case PivSlot.P_DEFAULT:
 					if (key == (byte)0x9e) {
-						slot.pinPolicy =
+						pinPolicy =
 						    PivSlot.P_NEVER;
 					} else if (key == (byte)0x9c) {
-						slot.pinPolicy =
+						pinPolicy =
 						    PivSlot.P_ALWAYS;
 					} else {
-						slot.pinPolicy =
+						pinPolicy =
 						    PivSlot.P_ONCE;
 					}
 					break;
 				case PivSlot.P_NEVER:
 				case PivSlot.P_ONCE:
 				case PivSlot.P_ALWAYS:
-					slot.pinPolicy = tag;
+					pinPolicy = tag;
 					break;
 				default:
 					ISOException.throwIt(
@@ -1352,6 +1359,7 @@ public class PivApplet extends Applet
 			}
 		}
 
+		slot.pinPolicy = pinPolicy;
 		slot.imported = false;
 //#if PIV_CERT_METADATA_FALLBACK
 		slot.clearCertProof();
