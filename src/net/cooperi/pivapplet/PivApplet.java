@@ -178,8 +178,6 @@ public class PivApplet extends Applet {
 	private static final byte MAX_FLAGS = (byte)(F_AFTER_VERIFY + 1);
 	private boolean[] flags = null;
 
-	private byte[] certSerial = null;
-
 	private byte[] guid = null;
 	private byte[] cardId = null;
 	private byte[] serial = null;
@@ -414,7 +412,6 @@ public class PivApplet extends Applet {
 		randData.generateData(serial, (short)0, (short)4);
 		serial[0] |= (byte)0x80;
 
-		certSerial = new byte[16];
 		fascn = new byte[25];
 		expiry = new byte[] { '2', '0', '5', '0', '0', '1', '0', '1' };
 
@@ -594,7 +591,8 @@ public class PivApplet extends Applet {
 			processGetVersion(apdu);
 			break;
 		case INS_IMPORT_ASYM:
-			if (chainBit != 0)
+			/* Not for a host we're about to refuse: it writes flash. */
+			if (chainBit != 0 && flags[F_ADMIN])
 				bufmgr.expectKey();
 			try {
 				processImportAsym(apdu);
@@ -1105,8 +1103,16 @@ public class PivApplet extends Applet {
 		outBuf.free();
 	}
 
+	/* For commands whose data is only limited by the memory we have. */
+	private static final short ANY_LENGTH = (short)0x7FFF;
+
+	/*
+	 * Receives the data of a command, which may be the last of a chain.
+	 * A chain longer than maxLen is dropped, so that a host which hasn't
+	 * logged in can't fill our buffers until they spill into flash.
+	 */
 	private Readable
-	receiveChain(APDU apdu)
+	receiveChain(APDU apdu, final short maxLen)
 	{
 		final byte[] buf = apdu.getBuffer();
 		final byte chainBit =
@@ -1118,6 +1124,18 @@ public class PivApplet extends Applet {
 /*#else
 		final short cdata = ISO7816.OFFSET_CDATA;
 #endif*/
+//#if APPLET_EXTLEN
+		final short lc = apdu.getIncomingLength();
+/*#else
+		final short lc = getIncomingLengthCompat(apdu);
+#endif*/
+		final short pending =
+		    incoming.atEnd() ? (short)0 : incoming.available();
+		if (lc < 0 || lc > (short)(maxLen - pending)) {
+			incoming.reset();
+			ISOException.throwIt(ISO7816.SW_WRONG_LENGTH);
+			return (null);
+		}
 
 		/*
 		 * If the last command spilled into persistent memory, start
@@ -1129,11 +1147,6 @@ public class PivApplet extends Applet {
 			freeBuffers();
 
 		if (chainBit == 0 && incoming.atEnd()) {
-//#if APPLET_EXTLEN
-			final short lc = apdu.getIncomingLength();
-/*#else
-			final short lc = getIncomingLengthCompat(apdu);
-#endif*/
 			if (recvLen != lc) {
 				ISOException.throwIt(ISO7816.SW_WRONG_LENGTH);
 				return (null);
@@ -1526,7 +1539,7 @@ public class PivApplet extends Applet {
 			return;
 		}
 
-		input = receiveChain(apdu);
+		input = receiveChain(apdu, ANY_LENGTH);
 		if (input == null)
 			return;
 
@@ -2609,6 +2622,42 @@ public class PivApplet extends Applet {
 	}
 //#endif
 
+	/*
+	 * The most data which GENERAL AUTHENTICATE can need for this slot and
+	 * algorithm, or -1 if the slot has no such key. These are the longest
+	 * requests in SP 800-73-4 part 2, 3.2.4 and appendix A, rounded up.
+	 */
+	private short
+	maxAuthLength(final PivSlot slot, final byte alg)
+	{
+		switch (alg) {
+		case PIV_ALG_DEFAULT:
+		case PIV_ALG_3DES:
+		case PIV_ALG_AES128:
+		case PIV_ALG_AES192:
+		case PIV_ALG_AES256:
+			/* A witness and a challenge of one block each: 40 */
+			if (slot.sym == null || slot.symAlg !=
+			    (alg == PIV_ALG_DEFAULT ? PIV_ALG_3DES : alg))
+				return ((short)-1);
+			return ((short)64);
+		case PIV_ALG_RSA1024:
+		case PIV_ALG_RSA2048:
+			/* A block the size of the key: 136 or 266 */
+			if (slot.asym == null || slot.asymAlg != alg)
+				return ((short)-1);
+			return ((short)(alg == PIV_ALG_RSA1024 ? 160 : 288));
+		case PIV_ALG_ECCP256:
+		case PIV_ALG_ECCP384:
+			/* A point for key agreement: 71 or 103 */
+			if (slot.asym == null || slot.asymAlg != alg)
+				return ((short)-1);
+			return ((short)128);
+		default:
+			return ((short)-1);
+		}
+	}
+
 	private void
 	processGeneralAuth(final APDU apdu)
 	{
@@ -2652,7 +2701,18 @@ public class PivApplet extends Applet {
 			return;
 		}
 
-		input = receiveChain(apdu);
+		/*
+		 * Some slots need no PIN, so check that the slot has a key of
+		 * this type, and how much data that takes, before we accept
+		 * any.
+		 */
+		final short maxLen = maxAuthLength(slot, alg);
+		if (maxLen < 0) {
+			ISOException.throwIt(ISO7816.SW_INCORRECT_P1P2);
+			return;
+		}
+
+		input = receiveChain(apdu, maxLen);
 		if (input == null)
 			return;
 
@@ -3162,7 +3222,14 @@ public class PivApplet extends Applet {
 			return;
 		}
 
-		input = receiveChain(apdu);
+		/* Before taking any data: a chain of it can spill into flash. */
+		if (!flags[F_ADMIN]) {
+			ISOException.throwIt(
+			    ISO7816.SW_SECURITY_STATUS_NOT_SATISFIED);
+			return;
+		}
+
+		input = receiveChain(apdu, ANY_LENGTH);
 		if (input == null)
 			return;
 		tlv.start(input);
@@ -3170,13 +3237,6 @@ public class PivApplet extends Applet {
 		if (tlv.readTag() != (byte)0x5C) {
 			tlv.abort();
 			ISOException.throwIt(ISO7816.SW_WRONG_DATA);
-			return;
-		}
-
-		if (!flags[F_ADMIN]) {
-			tlv.abort();
-			ISOException.throwIt(
-			    ISO7816.SW_SECURITY_STATUS_NOT_SATISFIED);
 			return;
 		}
 
@@ -3806,7 +3866,7 @@ public class PivApplet extends Applet {
 			final short hash = (short)(inOff + siglen - 32);
 			final short info = (short)(hash -
 			    (short)RSA_SHA256_INFO.length);
-			attHash.doFinal(certSerial, (short)0, (short)0,
+			attHash.doFinal(challenge, (short)0, (short)0,
 			    tmp, tmpOff);
 			Util.arrayCopyNonAtomic(tmp, tmpOff, in, hash,
 			    (short)32);
@@ -3825,7 +3885,7 @@ public class PivApplet extends Applet {
 //#if PIV_SUPPORT_EC
 		final Signature si = ecdsaSigner((short)32);
 		short len = (short)32;
-		attHash.doFinal(certSerial, (short)0, (short)0, tmp, tmpOff);
+		attHash.doFinal(challenge, (short)0, (short)0, tmp, tmpOff);
 		if (si == ecdsaSha384) {
 			padHash(atslot.asymAlg, tmp, tmpOff, len, tmp, tmpOff);
 			len = (short)48;
@@ -3991,7 +4051,7 @@ public class PivApplet extends Applet {
 
 		/* Serial */
 		wtlv.push(ASN1_INTEGER);
-		wtlv.write(certSerial, (short)0, (short)certSerial.length);
+		wtlv.write(challenge, (short)0, (short)challenge.length);
 		wtlv.pop();
 
 		writeX509SigAlg(atslot);
@@ -4176,10 +4236,18 @@ public class PivApplet extends Applet {
 			return;
 		}
 
-		randData.generateData(certSerial, (short)0,
-		    (short)certSerial.length);
+		/*
+		 * The serial number only has to last until the certificate is
+		 * written, so it goes where login challenges do, rather than
+		 * in persistent memory: anyone can ask for an attestation, and
+		 * each one would wear it out a little. A login which was
+		 * waiting on that challenge has to start again.
+		 */
+		chalValid[0] = false;
+		randData.generateData(challenge, (short)0,
+		    (short)challenge.length);
 		/* Positive, and never with a zero byte in front. */
-		certSerial[0] = (byte)((byte)(certSerial[0] & (byte)0x7F) |
+		challenge[0] = (byte)((byte)(challenge[0] & (byte)0x7F) |
 		    (byte)0x40);
 
 		/*
