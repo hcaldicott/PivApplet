@@ -9,45 +9,43 @@
 package net.cooperi.pivapplet;
 
 import javacard.framework.JCSystem;
-import javacard.framework.Util;
 
 public class TlvWriter {
-/*#if APPLET_LOW_TRANSIENT
-	private static final boolean lowTransient = true;
-#else*/
-	private static final boolean lowTransient = false;
-//#endif
 //#if YKPIV_ATTESTATION
 	private static final boolean attestation = true;
 /*#else
 	private static final boolean attestation = false;
 #endif*/
 
-	/* Tags can be 7 deep in an attestation certificate, otherwise 4. */
-	private static final short STACK_SIZE =
-	    (short)((lowTransient && !attestation) ? 4 : 8);
+	/*
+	 * Tags are 7 deep in an attestation certificate. Nothing else goes
+	 * deeper than 2, and we leave room for one more.
+	 */
+	private static final short STACK_SIZE = (short)(attestation ? 7 : 3);
+
+	/*
+	 * A place in scratch is kept in one short to save transient memory:
+	 * which buffer in the top bits, and the position in it below. No
+	 * buffer is bigger than 2048 bytes, and scratch has 4 of them.
+	 */
+	private static final byte POS_SHIFT = (byte)12;
+	private static final short POS_MASK = (short)0x0FFF;
 
 	private static final byte PTR = 0;
 
 	private Object[] target = null;
 	private short[] s = null;
-	private short[] stackBuf = null;
-	private short[] stackOff = null;
+	private short[] stackPos = null;
 	private short[] stackWPtr = null;
-	private byte[] tmp = null;
 
 	private SGList scratch = null;
 
 	public
 	TlvWriter(BufferManager bufmgr)
 	{
-		stackBuf = JCSystem.makeTransientShortArray(STACK_SIZE,
-		    JCSystem.CLEAR_ON_DESELECT);
-		stackOff = JCSystem.makeTransientShortArray(STACK_SIZE,
+		stackPos = JCSystem.makeTransientShortArray(STACK_SIZE,
 		    JCSystem.CLEAR_ON_DESELECT);
 		stackWPtr = JCSystem.makeTransientShortArray(STACK_SIZE,
-		    JCSystem.CLEAR_ON_DESELECT);
-		tmp = JCSystem.makeTransientByteArray((short)5,
 		    JCSystem.CLEAR_ON_DESELECT);
 		target = JCSystem.makeTransientObjectArray((short)1,
 		    JCSystem.CLEAR_ON_DESELECT);
@@ -94,8 +92,9 @@ public class TlvWriter {
 	private void
 	saveStackFrame()
 	{
-		stackBuf[s[PTR]] = scratch.wPtrBuf();
-		stackOff[s[PTR]] = scratch.wPtrOff();
+		stackPos[s[PTR]] = (short)(
+		    (short)(scratch.wPtrBuf() << POS_SHIFT) |
+		    scratch.wPtrOff());
 		final SGList dest = (SGList)target[0];
 		stackWPtr[s[PTR]] = (short)(dest.wPtr() + scratch.available());
 		s[PTR]++;
@@ -172,36 +171,28 @@ public class TlvWriter {
 	public void
 	writeTagRealLen(final byte tag, final short len)
 	{
-		tmp[0] = tag;
-		if (len > (short)250) {
-			tmp[1] = (byte)0x82;
-			Util.setShort(tmp, (short)2, len);
-			scratch.write(tmp, (short)0, (short)4);
-		} else if (len > (short)124) {
-			tmp[1] = (byte)0x81;
-			tmp[2] = (byte)len;
-			scratch.write(tmp, (short)0, (short)3);
-		} else {
-			tmp[1] = (byte)len;
-			scratch.write(tmp, (short)0, (short)2);
-		}
+		scratch.writeByte(tag);
+		writeRealLen(len);
 	}
 
 	public void
 	writeTagRealLen(short tag, short len)
 	{
-		Util.setShort(tmp, (short)0, tag);
+		scratch.writeShort(tag);
+		writeRealLen(len);
+	}
+
+	private void
+	writeRealLen(final short len)
+	{
 		if (len > (short)250) {
-			tmp[2] = (byte)0x82;
-			Util.setShort(tmp, (short)3, len);
-			scratch.write(tmp, (short)0, (short)5);
+			scratch.writeByte((byte)0x82);
+			scratch.writeShort(len);
 		} else if (len > (short)124) {
-			tmp[2] = (byte)0x81;
-			tmp[3] = (byte)len;
-			scratch.write(tmp, (short)0, (short)4);
+			scratch.writeByte((byte)0x81);
+			scratch.writeByte((byte)len);
 		} else {
-			tmp[2] = (byte)len;
-			scratch.write(tmp, (short)0, (short)3);
+			scratch.writeByte((byte)len);
 		}
 	}
 
@@ -283,7 +274,9 @@ public class TlvWriter {
 		final short curOff = (short)(dest.wPtr() + scratch.available());
 		final short off = stackWPtr[s[PTR]];
 
-		scratch.rewriteAt(stackBuf[s[PTR]], stackOff[s[PTR]]);
+		final short pos = stackPos[s[PTR]];
+		scratch.rewriteAt((short)(pos >> POS_SHIFT),
+		    (short)(pos & POS_MASK));
 
 		final short len;
 		switch (scratch.peekRewrite()) {

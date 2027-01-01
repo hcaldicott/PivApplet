@@ -28,7 +28,8 @@ def read_all(sglist):
 
 
 @pytest.mark.parametrize("cls, names", [
-    ("TransientBuffer", ("ptrs", "state")), ("TlvWriter", ("tmp", "target"))])
+    ("TransientBuffer", ("ptrs", "state")),
+    ("TlvWriter", ("stackPos", "target"))])
 def test_working_state_in_ram(applet, mgr, cls, names):
     """Arrays used by every command must not wear out persistent memory."""
     obj = applet.TlvWriter(mgr) if cls == "TlvWriter" else \
