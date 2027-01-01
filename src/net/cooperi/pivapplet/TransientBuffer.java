@@ -34,12 +34,12 @@ public class TransientBuffer implements Buffer {
 	public
 	TransientBuffer()
 	{
-/*#if APPLET_LOW_TRANSIENT
-		ptrs = new Object[PTR_BUF + 1];
-#else*/
+		/*
+		 * Keep this in transient memory on every card. It changes with
+		 * almost every command, which would wear out persistent memory.
+		 */
 		ptrs = JCSystem.makeTransientObjectArray((short)(PTR_BUF + 1),
 		    JCSystem.CLEAR_ON_DESELECT);
-//#endif
 		state = JCSystem.makeTransientShortArray((short)(ST_WPOS + 1),
 		    JCSystem.CLEAR_ON_DESELECT);
 	}

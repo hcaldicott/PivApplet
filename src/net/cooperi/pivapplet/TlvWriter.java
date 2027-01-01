@@ -38,15 +38,10 @@ public class TlvWriter {
 		    JCSystem.CLEAR_ON_DESELECT);
 		stackWPtr = JCSystem.makeTransientShortArray(STACK_SIZE,
 		    JCSystem.CLEAR_ON_DESELECT);
-/*#if APPLET_LOW_TRANSIENT
-		tmp = new byte[5];
-		target = new Object[1];
-#else*/
 		tmp = JCSystem.makeTransientByteArray((short)5,
 		    JCSystem.CLEAR_ON_DESELECT);
 		target = JCSystem.makeTransientObjectArray((short)1,
 		    JCSystem.CLEAR_ON_DESELECT);
-//#endif
 		s = JCSystem.makeTransientShortArray((short)(PTR + 1),
 		    JCSystem.CLEAR_ON_DESELECT);
 		this.scratch = new SGList(bufmgr, (short)4);

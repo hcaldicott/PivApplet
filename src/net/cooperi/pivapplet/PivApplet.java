@@ -161,7 +161,7 @@ public class PivApplet extends Applet {
 	private APDUStream apduStream = null;
 	private TransientBuffer tempBuf = null;
 	private TransientBuffer outBuf = null;
-	private short outgoingLe = 0;
+	private short[] outgoingLe = null;
 
 	private byte[] challenge = null;
 	private boolean[] chalValid = null;
@@ -402,6 +402,8 @@ public class PivApplet extends Applet {
 		challenge = JCSystem.makeTransientByteArray((short)16,
 		    JCSystem.CLEAR_ON_DESELECT);
 		chalValid = JCSystem.makeTransientBooleanArray((short)1,
+		    JCSystem.CLEAR_ON_DESELECT);
+		outgoingLe = JCSystem.makeTransientShortArray((short)1,
 		    JCSystem.CLEAR_ON_DESELECT);
 		flags = JCSystem.makeTransientBooleanArray((short)MAX_FLAGS,
 		    JCSystem.CLEAR_ON_DESELECT);
@@ -734,8 +736,8 @@ public class PivApplet extends Applet {
 		if (key == (byte)0x80 || key == (byte)0x81) {
 			outgoing.reset();
 			wtlv.start(outgoing);
-			outgoingLe = apdu.setOutgoing();
-			wtlv.useApdu((short)0, outgoingLe);
+			outgoingLe[0] = apdu.setOutgoing();
+			wtlv.useApdu((short)0, outgoingLe[0]);
 
 			/* Tag 0x05, one byte, whether the PIN or PUK is default */
 			wtlv.writeTagRealLen((byte)0x05, (short)1);
@@ -807,8 +809,8 @@ public class PivApplet extends Applet {
 
 		outgoing.reset();
 		wtlv.start(outgoing);
-		outgoingLe = apdu.setOutgoing();
-		wtlv.useApdu((short)0, outgoingLe);
+		outgoingLe[0] = apdu.setOutgoing();
+		wtlv.useApdu((short)0, outgoingLe[0]);
 
 		/* Tag 0x01, one byte, [algo] */
 		if (slot.asym != null) {
@@ -964,8 +966,8 @@ public class PivApplet extends Applet {
 	{
 		outgoing.reset();
 		wtlv.start(outgoing);
-		outgoingLe = apdu.setOutgoing();
-		wtlv.useApdu((short)0, outgoingLe);
+		outgoingLe[0] = apdu.setOutgoing();
+		wtlv.useApdu((short)0, outgoingLe[0]);
 
 		wtlv.push256((byte)0x61);
 
@@ -1048,7 +1050,7 @@ public class PivApplet extends Applet {
 
 		final short le;
 		if (apdu.getCurrentState() == APDU.STATE_OUTGOING)
-			le = outgoingLe;
+			le = outgoingLe[0];
 		else
 			le = apdu.setOutgoing();
 
@@ -1417,8 +1419,8 @@ public class PivApplet extends Applet {
 
 		outgoing.reset();
 		wtlv.start(outgoing);
-		outgoingLe = apdu.setOutgoing();
-		wtlv.useApdu((short)0, outgoingLe);
+		outgoingLe[0] = apdu.setOutgoing();
+		wtlv.useApdu((short)0, outgoingLe[0]);
 
 		switch (alg) {
 //#if PIV_SUPPORT_RSA
@@ -2225,8 +2227,8 @@ public class PivApplet extends Applet {
 			 */
 			outgoing.reset();
 			wtlv.start(outgoing);
-			outgoingLe = apdu.setOutgoing();
-			wtlv.useApdu((short)0, outgoingLe);
+			outgoingLe[0] = apdu.setOutgoing();
+			wtlv.useApdu((short)0, outgoingLe[0]);
 
 			randData.generateData(challenge, (short)0, len);
 			chalValid[0] = true;
@@ -2248,8 +2250,8 @@ public class PivApplet extends Applet {
 		case GA_TAG_WITNESS:
 			outgoing.reset();
 			wtlv.start(outgoing);
-			outgoingLe = apdu.setOutgoing();
-			wtlv.useApdu((short)0, outgoingLe);
+			outgoingLe[0] = apdu.setOutgoing();
+			wtlv.useApdu((short)0, outgoingLe[0]);
 
 			randData.generateData(challenge, (short)0, len);
 			chalValid[0] = true;
@@ -2311,8 +2313,8 @@ public class PivApplet extends Applet {
 
 			outgoing.reset();
 			wtlv.start(outgoing);
-			outgoingLe = apdu.setOutgoing();
-			wtlv.useApdu((short)0, outgoingLe);
+			outgoingLe[0] = apdu.setOutgoing();
+			wtlv.useApdu((short)0, outgoingLe[0]);
 
 			wtlv.writeTagRealLen((byte)0x7c,
 			    TlvWriter.sizeWithByteTag(cLen));
@@ -2389,8 +2391,8 @@ public class PivApplet extends Applet {
 
 		outgoing.reset();
 		wtlv.start(outgoing);
-		outgoingLe = apdu.setOutgoing();
-		wtlv.useApdu((short)0, outgoingLe);
+		outgoingLe[0] = apdu.setOutgoing();
+		wtlv.useApdu((short)0, outgoingLe[0]);
 
 		wtlv.writeTagRealLen((byte)0x7c,
 		    TlvWriter.sizeWithByteTag(cLen));
@@ -2529,8 +2531,8 @@ public class PivApplet extends Applet {
 
 		outgoing.reset();
 		wtlv.start(outgoing);
-		outgoingLe = apdu.setOutgoing();
-		wtlv.useApdu((short)0, outgoingLe);
+		outgoingLe[0] = apdu.setOutgoing();
+		wtlv.useApdu((short)0, outgoingLe[0]);
 
 		wtlv.writeTagRealLen((byte)0x7c,
 		    TlvWriter.sizeWithByteTag(cLen));
@@ -2566,8 +2568,8 @@ public class PivApplet extends Applet {
 		incoming.reset();
 		outgoing.reset();
 		wtlv.start(outgoing);
-		outgoingLe = apdu.setOutgoing();
-		wtlv.useApdu((short)0, outgoingLe);
+		outgoingLe[0] = apdu.setOutgoing();
+		wtlv.useApdu((short)0, outgoingLe[0]);
 
 		wtlv.writeTagRealLen((byte)0x7c,
 		    TlvWriter.sizeWithByteTag(cLen));
@@ -3347,8 +3349,8 @@ public class PivApplet extends Applet {
 
 			outgoing.reset();
 			wtlv.start(outgoing);
-			outgoingLe = apdu.setOutgoing();
-			wtlv.useApdu((short)0, outgoingLe);
+			outgoingLe[0] = apdu.setOutgoing();
+			wtlv.useApdu((short)0, outgoingLe[0]);
 			wtlv.writeTagRealLen((byte)0x53, file.len);
 			wtlv.write(file.data, (short)0, file.len);
 			wtlv.end();
@@ -3372,8 +3374,8 @@ public class PivApplet extends Applet {
 	{
 		outgoing.reset();
 		wtlv.start(outgoing);
-		outgoingLe = apdu.setOutgoing();
-		wtlv.useApdu((short)0, outgoingLe);
+		outgoingLe[0] = apdu.setOutgoing();
+		wtlv.useApdu((short)0, outgoingLe[0]);
 
 		wtlv.push((byte)0x7E);
 

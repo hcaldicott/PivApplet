@@ -5,6 +5,7 @@ from jpype import JByte, JClass
 import pytest
 
 from conftest import FULL
+from simulator import get
 
 pytestmark = pytest.mark.builds(variants=[FULL])
 
@@ -17,6 +18,18 @@ def mgr(applet):
 @pytest.fixture
 def iso_exception(applet):
     return applet.java("javacard.framework.ISOException")
+
+
+@pytest.mark.parametrize("cls, names", [
+    ("TransientBuffer", ("ptrs", "state")), ("TlvWriter", ("tmp", "target"))])
+def test_working_state_in_ram(applet, mgr, cls, names):
+    """Arrays used by every command must not wear out persistent memory."""
+    obj = applet.TlvWriter(mgr) if cls == "TlvWriter" else \
+        applet.TransientBuffer()
+    system = applet.java("javacard.framework.JCSystem")
+    for name in names:
+        assert (system.isTransient(get(obj, name)) !=
+                system.NOT_A_TRANSIENT_OBJECT), name
 
 
 def test_repoint(applet, mgr):
