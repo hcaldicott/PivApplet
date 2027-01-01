@@ -181,9 +181,14 @@ Currently available feature flags:
 |`PIV_CERT_METADATA_FALLBACK` | `C` | On cards which can't work out the public key of an imported EC key, take it from the key's certificate. See link:docs/metadata.md[PIV metadata].
 |===
 
+Each flag needs a different amount of the card's RAM. To estimate whether a build
+fits on your card, see
+link:docs/card-memory.md#how-much-a-build-needs[How much a build needs].
+
 Tested card configurations:
 
 |===
+|link:docs/feitian-a40cr.md[FEITIAN A40CR] | JC3.0.4 | `EexLaDC`, `EeAxLaDC`, `REexLaDC`, `REeAxLaDC`
 |NXP J3H145        | JC3.0.4      | `REePSAx`, `REePSAxaD`
 |NXP J3D081        | JC2.2.2      | `RESAx`
 |NXP J2A040        | JC2.2.2      | `RESAx`
