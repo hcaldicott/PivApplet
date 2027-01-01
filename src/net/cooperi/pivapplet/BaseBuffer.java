@@ -21,6 +21,9 @@ public class BaseBuffer {
 #endif*/
 
 /*#if APPLET_LOW_TRANSIENT
+	// The largest and smallest chunks worth taking from whatever is free
+	public static final short RAM_ALLOC_MAX = 512;
+	public static final short RAM_ALLOC_MIN = 64;
 	public static final short RAM_ALLOC_MAX_INDEX = 2;
 	public static final short EEPROM_ALLOC_SIZE = 2048;
 #else*/
@@ -123,6 +126,32 @@ public class BaseBuffer {
 			return;
 		}
 
+/*#if APPLET_LOW_TRANSIENT
+		// Take all we can. The FEITIAN A40CR has been tested with no RAM
+		// free: it could still generate and use RSA-2048, P-256 and
+		// P-384 keys. Chunks are split 16 ways, so keep to a multiple
+		// of 16.
+		short size = JCSystem.getAvailableMemory(
+		    JCSystem.MEMORY_TYPE_TRANSIENT_DESELECT);
+		if (size > RAM_ALLOC_MAX)
+			size = RAM_ALLOC_MAX;
+		size = (short)(size & (short)0xfff0);
+
+		if (size >= RAM_ALLOC_MIN) {
+			try {
+				data = JCSystem.makeTransientByteArray(size,
+				    JCSystem.CLEAR_ON_DESELECT);
+				isTransient = true;
+				offsetStep = (short)(size >> 4);
+				return;
+			} catch (SystemException ex) {
+				if (ex.getReason() !=
+				    SystemException.NO_TRANSIENT_SPACE) {
+					throw (ex);
+				}
+			}
+		}
+#else*/
 		try {
 			data = JCSystem.makeTransientByteArray(RAM_ALLOC_SIZE,
 			    JCSystem.CLEAR_ON_DESELECT);
@@ -146,6 +175,7 @@ public class BaseBuffer {
 				throw (ex);
 			}
 		}
+//#endif
 
 		isTransient = false;
 		data = new byte[EEPROM_ALLOC_SIZE];

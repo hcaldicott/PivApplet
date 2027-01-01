@@ -1058,6 +1058,16 @@ public class PivApplet extends Applet
 		sendOutgoing(apdu);
 	}
 
+	private void
+	freeBuffers()
+	{
+		incoming.resetAndFree();
+		outgoing.resetAndFree();
+		wtlv.free();
+		tempBuf.free();
+		outBuf.free();
+	}
+
 	private Readable
 	receiveChain(APDU apdu)
 	{
@@ -1071,6 +1081,15 @@ public class PivApplet extends Applet
 /*#else
 		final short cdata = ISO7816.OFFSET_CDATA;
 #endif*/
+
+		/*
+		 * If the last command spilled into persistent memory, start
+		 * again from empty so that this one can use RAM. Otherwise
+		 * leave the buffers as they are, since freeing them costs
+		 * writes to persistent memory on low-transient builds.
+		 */
+		if (incoming.atEnd() && bufmgr.isNonTransientInUse())
+			freeBuffers();
 
 		if (chainBit == 0 && incoming.atEnd()) {
 //#if APPLET_EXTLEN
@@ -1086,13 +1105,8 @@ public class PivApplet extends Applet
 			return (apduStream);
 		}
 
-		if (incoming.atEnd()) {
-			incoming.resetAndFree();
-			outgoing.resetAndFree();
-			wtlv.free();
-			tempBuf.free();
-			outBuf.free();
-		}
+		if (incoming.atEnd())
+			freeBuffers();
 
 		while (recvLen > 0) {
 			incoming.write(buf, cdata, recvLen);

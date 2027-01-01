@@ -92,6 +92,19 @@ public class BufferManager {
 		}
 	}
 
+	/* Is anything still allocated from persistent memory? */
+	public boolean
+	isNonTransientInUse()
+	{
+		for (short i = 0; i < MAX_BUFS; ++i) {
+			final BaseBuffer buf = buffers[i];
+			if (!buf.isTransient &&
+			    buf.maskAnd((short)0xffff) != (short)0)
+				return (true);
+		}
+		return (false);
+	}
+
 	public boolean
 	canDelete()
 	{
