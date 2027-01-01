@@ -125,9 +125,10 @@ public class BufferManager {
 
 		/*
 		 * If we already allocated this buffer and can re-use it, just
-		 * do that.
+		 * do that. A slice doesn't count: the memory belongs to
+		 * someone else.
 		 */
-		if (buf.isAllocated()) {
+		if (buf.isFromBase()) {
 			final short curLen = buf.len();
 			if (curLen < size)
 				buf.expand((short)(size - curLen));
