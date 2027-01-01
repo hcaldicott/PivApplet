@@ -415,18 +415,6 @@ public class SGList implements Readable {
 	}
 
 	public byte
-	peekByte()
-	{
-		final short take = takeForRead((short)1);
-		final Buffer buf = buffers[state[RPTR_BUF]];
-		if (take == (short)0) {
-			ISOException.throwIt(ISO7816.SW_DATA_INVALID);
-			return (0);
-		}
-		return (buf.data()[buf.rpos()]);
-	}
-
-	public byte
 	readByte()
 	{
 		final short take = takeForRead((short)1);

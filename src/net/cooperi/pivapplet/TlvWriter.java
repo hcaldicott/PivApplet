@@ -165,18 +165,6 @@ public class TlvWriter {
 		}
 	}
 
-	public static short
-	sizeWithShortTag(final short len)
-	{
-		if (len > (short)250) {
-			return ((short)(len + 5));
-		} else if (len > (short)124) {
-			return ((short)(len + 4));
-		} else {
-			return ((short)(len + 3));
-		}
-	}
-
 	/*
 	 * Optimised tag writing for when we have a known length in advance
 	 * for the tag.

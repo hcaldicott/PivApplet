@@ -158,19 +158,6 @@ public class TlvReader {
 		return (src.readByte());
 	}
 
-	public short
-	readShort()
-	{
-		final Readable src = (Readable)target[0];
-		s[OFFSET] += 2;
-		s[LEN] -= 2;
-		if (s[LEN] < 0) {
-			ISOException.throwIt(ISO7816.SW_DATA_INVALID);
-			return ((byte)0);
-		}
-		return (src.readShort());
-	}
-
 	public void
 	skip()
 	{

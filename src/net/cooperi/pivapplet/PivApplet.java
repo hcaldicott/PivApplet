@@ -154,8 +154,6 @@ public class PivApplet extends Applet {
 	protected static final short SW_WRITE_OVER_END = (short)0x6F65;
 	protected static final short SW_BAD_REWRITE = (short)0x6F64;
 
-	private static final boolean USE_EXT_LEN = false;
-
 	private BufferManager bufmgr = null;
 	private SGList incoming = null;
 	private SGList outgoing = null;
@@ -211,7 +209,6 @@ public class PivApplet extends Applet {
 	private MessageDigest attHash = null;
 //#endif
 	private KeyAgreement ecdh = null;
-	private KeyAgreement ecdhSha = null;
 //#if PIV_SUPPORT_EC
 	private KeyAgreement importXY = null;
 //#if PIV_CERT_METADATA_FALLBACK
@@ -331,17 +328,6 @@ public class PivApplet extends Applet {
 			try {
 				ecdh = KeyAgreement.getInstance(
 				    ALG_EC_SVDP_DH_PLAIN_XY, useResetMem);
-			} catch (CryptoException ex) {
-				if (ex.getReason() !=
-				    CryptoException.NO_SUCH_ALGORITHM)
-					throw (ex);
-			}
-		}
-
-		if (ecdh == null) {
-			try {
-				ecdhSha = KeyAgreement.getInstance(
-				    KeyAgreement.ALG_EC_SVDP_DH, useResetMem);
 			} catch (CryptoException ex) {
 				if (ex.getReason() !=
 				    CryptoException.NO_SUCH_ALGORITHM)

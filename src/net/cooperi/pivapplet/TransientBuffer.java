@@ -211,16 +211,6 @@ public class TransientBuffer implements Buffer {
 	}
 
 	public void
-	jumpWpos(final short newpos)
-	{
-		if (newpos < state[ST_BEGIN] || newpos > state[ST_END]) {
-			ISOException.throwIt(PivApplet.SW_BAD_REWRITE);
-			return;
-		}
-		state[ST_WPOS] = newpos;
-	}
-
-	public void
 	read(short bytes)
 	{
 		state[ST_RPOS] += bytes;

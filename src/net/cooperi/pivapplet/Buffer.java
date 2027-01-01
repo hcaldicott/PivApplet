@@ -16,7 +16,6 @@ public interface Buffer {
 	public short rpos();
 	public void read(short bytes);
 	public short wpos();
-	public void jumpWpos(short newpos);
 	public void write(short bytes);
 	public short remaining();
 	public short available();
