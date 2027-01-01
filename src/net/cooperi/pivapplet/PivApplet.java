@@ -559,6 +559,35 @@ public class PivApplet extends Applet {
 		if (chainBit == 0)
 			lockPINAlwaysSlots();
 
+		try {
+			dispatch(apdu, ins, chainBit);
+		} catch (ISOException ex) {
+			final short sw = ex.getReason();
+			if (sw != ISO7816.SW_NO_ERROR && (short)(sw & (short)0xFF00) !=
+			    ISO7816.SW_BYTES_REMAINING_00)
+				dropIncoming();
+			throw (ex);
+		} catch (RuntimeException ex) {
+			dropIncoming();
+			throw (ex);
+		}
+	}
+
+	/*
+	 * Forget whatever is left of a command which we've refused. Otherwise
+	 * the rest of its data would be taken as the start of the next command,
+	 * which would then fail too.
+	 */
+	private void
+	dropIncoming()
+	{
+		if (!incoming.atEnd())
+			incoming.reset();
+	}
+
+	private void
+	dispatch(final APDU apdu, final byte ins, final byte chainBit)
+	{
 		switch (ins) {
 		case INS_GET_DATA:
 			processGetData(apdu);
