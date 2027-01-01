@@ -79,6 +79,9 @@ public class PivApplet extends Applet {
 //#if PIV_SUPPORT_3DES
 	    'D',
 //#endif
+//#if PIV_CERT_METADATA_FALLBACK
+	    'C',
+//#endif
 	};
 
 	private static final byte[] APP_URI = {
@@ -195,6 +198,9 @@ public class PivApplet extends Applet {
 	private KeyAgreement ecdhSha = null;
 //#if PIV_SUPPORT_EC
 	private KeyAgreement importXY = null;
+//#if PIV_CERT_METADATA_FALLBACK
+	private byte[] certScratch;
+//#endif
 //#endif
 
 	private static final byte MAX_SLOTS = (byte)17;
@@ -665,6 +671,15 @@ public class PivApplet extends Applet {
 		final byte key = buffer[ISO7816.OFFSET_P2];
 		final PivSlot slot;
 
+		/*
+		 * YubiKit probes biometric and retired references during
+		 * enumeration.
+		 */
+		if (key >= (byte)0x8D && key <= (byte)0x96) {
+			ISOException.throwIt((short)0x6A88);
+			return;
+		}
+
 		/* PIN_P2 || PUK_P2 */
 		if (key == (byte)0x80 || key == (byte)0x81) {
 			outgoing.reset();
@@ -728,6 +743,12 @@ public class PivApplet extends Applet {
 				ISOException.throwIt((short)0x6A88);
 				return;
 			}
+//#if PIV_CERT_METADATA_FALLBACK
+			if (slot.certState == PivSlot.CERT_PENDING) {
+				ISOException.throwIt(ISO7816.SW_FUNC_NOT_SUPPORTED);
+				return;
+			}
+//#endif
 			if (!slot.asym.getPublic().isInitialized()) {
 				ISOException.throwIt(ISO7816.SW_FUNC_NOT_SUPPORTED);
 				return;
@@ -845,6 +866,10 @@ public class PivApplet extends Applet {
 			return;
 		}
 
+//#if PIV_CERT_METADATA_FALLBACK
+		if (slot.certState == PivSlot.CERT_PENDING)
+			ISOException.throwIt(ISO7816.SW_FUNC_NOT_SUPPORTED);
+//#endif
 		writeAttestationCert(slot);
 
 		sendOutgoing(apdu);
@@ -1285,6 +1310,9 @@ public class PivApplet extends Applet {
 		}
 
 		slot.imported = false;
+//#if PIV_CERT_METADATA_FALLBACK
+		slot.clearCertProof();
+//#endif
 
 		outgoing.reset();
 		wtlv.start(outgoing);
@@ -1459,6 +1487,9 @@ public class PivApplet extends Applet {
 			    (RSAPrivateCrtKey)slot.asym.getPrivate();
 			rpubk.clearKey();
 			rprivk.clearKey();
+//#if PIV_CERT_METADATA_FALLBACK
+			slot.clearCertProof();
+//#endif
 
 			while (!tlv.atEnd()) {
 				tag = tlv.readTag();
@@ -1565,6 +1596,9 @@ public class PivApplet extends Applet {
 			    (ECPrivateKey)slot.asym.getPrivate();
 			epubk.clearKey();
 			eprivk.clearKey();
+//#if PIV_CERT_METADATA_FALLBACK
+			slot.clearCertProof();
+//#endif
 
 			if (alg == PIV_ALG_ECCP256) {
 				ECParams.setCurveParametersP256(eprivk);
@@ -1707,6 +1741,128 @@ public class PivApplet extends Applet {
 		 * Preserve private-key import and report unavailable metadata.
 		 */
 		pub.clearKey();
+//#if PIV_CERT_METADATA_FALLBACK
+		if (slot.cert != null)
+			prepareCertProof(slot, scratch);
+//#endif
+	}
+//#endif
+
+//#if PIV_CERT_METADATA_FALLBACK
+	/*
+	 * Import-time pairwise check for cards without full-point ECDH.
+	 * Only a card-generated nonce is signed, once per authenticated
+	 * import. Neither nonce nor signature is exposed by any command.
+	 * A later PUT DATA operation only verifies a public key.
+	 */
+	private void
+	prepareCertProof(PivSlot slot, byte[] scratch)
+	{
+		final Signature sig = slot.asymAlg == PIV_ALG_ECCP384 ?
+		    ecdsaSha384 : ecdsaSha256;
+		if (sig == null)
+			return;
+		try {
+			randData.generateData(scratch, (short)0, (short)32);
+			sig.init(slot.asym.getPrivate(), Signature.MODE_SIGN);
+			final short n = sig.sign(scratch, (short)0, (short)32,
+			    scratch, (short)33);
+			if (n <= 0 || n > 104)
+				return;
+			scratch[32] = (byte)n;
+			if (slot.certProof == null)
+				slot.certProof = new byte[137];
+			Util.arrayCopyNonAtomic(scratch, (short)0,
+			    slot.certProof, (short)0, (short)(33 + n));
+			slot.certState = PivSlot.CERT_PENDING;
+		} catch (CryptoException ex) {
+			/*
+			 * Preserve signing on providers without this signature
+			 * mode.
+			 */
+		} finally {
+			Util.arrayFillNonAtomic(scratch, (short)0, (short)137,
+			    (byte)0);
+		}
+	}
+
+	private void
+	checkCertPoint(PivSlot slot, short len, byte[] scratch)
+	{
+		final boolean large = slot.asymAlg == PIV_ALG_ECCP384;
+		final short size = large ? (short)97 : (short)65;
+		final short off = CertMetadata.point(certScratch, len, large);
+		final ECPublicKey pub = (ECPublicKey)slot.asym.getPublic();
+		if (slot.certState == PivSlot.CERT_VERIFIED) {
+			/*
+			 * Renewal must not overwrite a previously verified key.
+			 */
+			if (pub.getW(scratch, (short)0) != size ||
+			    Util.arrayCompare(certScratch, off, scratch,
+			    (short)0, size) != 0)
+				ISOException.throwIt(ISO7816.SW_WRONG_DATA);
+			return;
+		}
+
+		/*
+		 * CERT_PENDING gates metadata even if power is lost after setW.
+		 */
+		final Signature sig = large ? ecdsaSha384 : ecdsaSha256;
+		final byte[] proof = slot.certProof;
+		boolean ok = false;
+		try {
+			pub.clearKey();
+			if (large)
+				ECParams.setCurveParametersP384(pub);
+			else
+				ECParams.setCurveParametersP256(pub);
+			pub.setW(certScratch, off, size);
+			sig.init(pub, Signature.MODE_VERIFY);
+			ok = sig.verify(proof, (short)0, (short)32,
+			    proof, (short)33, (short)proof[32]);
+		} catch (CryptoException ex) {
+			/* Invalid point or unavailable verification. */
+		}
+		if (!ok) {
+			pub.clearKey();
+			ISOException.throwIt(ISO7816.SW_WRONG_DATA);
+		}
+	}
+
+	private void
+	putVerifiedCert(PivSlot slot, short len, byte[] scratch)
+	{
+		final File file = slot.cert;
+		/*
+		 * Stage outside the transaction. An invalid replacement must
+		 * leave the previous certificate and metadata unchanged.
+		 */
+		if (len < 0)
+			ISOException.throwIt(ISO7816.SW_WRONG_LENGTH);
+		if (len > 0) {
+			if (certScratch == null || certScratch.length < len)
+				certScratch = new byte[len];
+			tlv.read(certScratch, (short)0, len);
+		}
+		tlv.end();
+		tlv.finish();
+		if (len > 0)
+			checkCertPoint(slot, len, scratch);
+
+		JCSystem.beginTransaction();
+		if (len > 0) {
+			final byte[] old = file.data;
+			file.data = certScratch;
+			certScratch = old;
+			slot.certState = PivSlot.CERT_VERIFIED;
+		} else {
+			slot.certState = PivSlot.CERT_PENDING;
+		}
+		file.len = len;
+		JCSystem.commitTransaction();
+		if (len == 0)
+			slot.asym.getPublic().clearKey();
+		bufmgr.cullNonTransient();
 	}
 //#endif
 
@@ -2725,6 +2881,9 @@ public class PivApplet extends Applet {
 				slot.asym.getPrivate().clearKey();
 			slot.asymAlg = (byte)-1;
 			slot.imported = false;
+//#if PIV_CERT_METADATA_FALLBACK
+			slot.clearCertProof();
+//#endif
 			if (slot.cert != null) {
 				slot.cert.len = (short)0;
 			}
@@ -2867,6 +3026,16 @@ public class PivApplet extends Applet {
 
 			boolean needGC = false;
 			final short len = tlv.tagLength();
+//#if PIV_CERT_METADATA_FALLBACK
+			for (byte i = SLOT_9A; i <= SLOT_9E; ++i) {
+				slot = slots[i];
+				if (slot.cert == file &&
+				    slot.certState != PivSlot.CERT_NONE) {
+					putVerifiedCert(slot, len, buffer);
+					return;
+				}
+			}
+//#endif
 			if (file.data == null)
 				file.data = new byte[len];
 			if (file.data.length < len) {
@@ -2967,6 +3136,18 @@ public class PivApplet extends Applet {
 				return;
 			}
 
+//#if PIV_CERT_METADATA_FALLBACK
+			/*
+			 * A certificate left by an earlier key is not a valid
+			 * fallback for a newly imported key awaiting a match.
+			 */
+			for (byte i = SLOT_9A; i <= SLOT_9E; ++i) {
+				if (slots[i].cert == file &&
+				    slots[i].certState == PivSlot.CERT_PENDING)
+					ISOException.throwIt(
+					    ISO7816.SW_FILE_NOT_FOUND);
+			}
+//#endif
 			final byte policy;
 			if (isContact())
 				policy = file.contact;
@@ -3071,6 +3252,9 @@ public class PivApplet extends Applet {
 			if (slot.asym == null)
 				continue;
 			slot.asym.getPrivate().clearKey();
+//#if PIV_CERT_METADATA_FALLBACK
+			slot.clearCertProof();
+//#endif
 		}
 	}
 

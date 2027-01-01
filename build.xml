@@ -18,6 +18,13 @@
   <property name="PIV_SUPPORT_ECCP384" value="true"/>
 
   <!--
+    PIV_CERT_METADATA_FALLBACK: for cards which can't derive the public key of
+    an imported EC key, take it from a matching certificate instead. Requires
+    PIV_SUPPORT_EC.
+  -->
+  <property name="PIV_CERT_METADATA_FALLBACK" value="false"/>
+
+  <!--
     PIV_SUPPORT_AES/3DES: allows disabling either of the two symmetric key
     algorithms allowed to be used for the "admin"/"management" key in slot 9B.
 
@@ -61,6 +68,12 @@
   <property name="APPLET_LOW_TRANSIENT" value="false"/>
 
   <target name="preprocess" description="proprocess java source">
+    <fail message="Certificate metadata requires PIV_SUPPORT_EC">
+      <condition><and>
+        <istrue value="${PIV_CERT_METADATA_FALLBACK}"/>
+        <isfalse value="${PIV_SUPPORT_EC}"/>
+      </and></condition>
+    </fail>
     <taskdef resource="jpp.xml" classpath="ext/jpp-1.0.3.jar"/>
     <jpp destdir="src-gen" readonly="true" verbose="false">
       <fileset dir="src/" includes="**/*.java"/>

@@ -155,6 +155,7 @@ Currently available feature flags:
 |`YKPIV_ATTESTATION`      | `A` | Enable YubicoPIV-style attestation slot and command
 |`APPLET_EXTLEN`          | `x` | Support for extended APDUs. Some cards have bugs that make this feature malfunction (e.g. ACOSJ)
 |`APPLET_LOW_TRANSIENT`   | `L` | Reduce required transient memory for the applet by shrinking buffers. Reduces maximum certificate size and may impact performance. Cannot be used with `YKPIV_ATTESTATION`.
+|`PIV_CERT_METADATA_FALLBACK` | `C` | On cards which can't work out the public key of an imported EC key, take it from the key's certificate. See link:docs/metadata.md[PIV metadata].
 |===
 
 Tested card configurations:

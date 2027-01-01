@@ -2,19 +2,20 @@
 """Keys, signatures, metadata, certificates and PIN policies."""
 import os
 
-from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import ec, rsa
 import pytest
 from yubikit.core import Tlv
 from yubikit.core.smartcard import AID
 from yubikit.piv import (
-    DEFAULT_MANAGEMENT_KEY, KEY_TYPE, MANAGEMENT_KEY_TYPE, PIN_POLICY,
-    SLOT,
+    DEFAULT_MANAGEMENT_KEY, KEY_TYPE, MANAGEMENT_KEY_TYPE, OBJECT_ID,
+    PIN_POLICY, SLOT,
 )
 
 from conftest import VERSION
 from piv import (
-    NO_REFERENCE, NOT_SUPPORTED, PIN, SECURITY_STATUS, expect_status,
-    metadata, new_key, sign,
+    NO_REFERENCE, NOT_FOUND, NOT_SUPPORTED, PIN, SECURITY_STATUS, WRONG_DATA,
+    certificate, expect_status, metadata, new_key, sign,
 )
 
 EC = [KEY_TYPE.ECCP256, KEY_TYPE.ECCP384]
@@ -28,7 +29,8 @@ def test_label(session, build):
 
 
 def test_empty_slots(session):
-    expect_status(NO_REFERENCE, metadata, session, SLOT.SIGNATURE)
+    for ref in (0x8D, 0x95, 0x96, SLOT.SIGNATURE):
+        expect_status(NO_REFERENCE, metadata, session, ref)
 
 
 @pytest.fixture
@@ -81,6 +83,8 @@ def test_ec_key(session, build, alg, new_management_key):
         session.put_key(slot, key)
         if build.no_xy:
             expect_status(NOT_SUPPORTED, session.get_slot_metadata, slot)
+            if "C" in build.flags:
+                check_cert(session, key, slot, alg)
         else:
             check_imported(session, key, slot, alg)
         session.verify_pin(PIN)
@@ -93,3 +97,39 @@ def check_imported(session, key, slot, alg):
     assert meta.public_key == key.public_key() and meta.key_type == alg
     assert not meta.generated and meta.pin_policy == PIN_POLICY.ALWAYS
     assert metadata(session, slot)[3] == IMPORTED
+
+
+def check_cert(session, key, slot, alg):
+    """Only a certificate which matches the key may provide its public key."""
+    cert = certificate(key)
+    wrong = certificate(ec.generate_private_key(key.curve))
+    other = ec.SECP256R1() if key.key_size == 384 else ec.SECP384R1()
+    wrong_curve = certificate(ec.generate_private_key(other))
+    obj = OBJECT_ID.from_slot(slot)
+    expect_status(NOT_FOUND, session.get_certificate, slot)
+    for bad in (wrong, wrong_curve):
+        expect_status(WRONG_DATA, session.put_certificate, slot, bad)
+        expect_status(NOT_SUPPORTED, session.get_slot_metadata, slot)
+    expect_status(WRONG_DATA, session.put_certificate, slot, cert,
+                  compress=True)
+    for bad in (b"\x70", b"\x70\x82\xff\xff", b"\x70\x80\x00\x00",
+                b"\x70\x03\x30\x01\x30\x71\x01\x00\xfe\x00"):
+        expect_status(WRONG_DATA, session.put_object, obj, bad)
+    expect_status(NOT_SUPPORTED, session.get_slot_metadata, slot)
+    session.put_certificate(slot, cert)
+    assert session.get_certificate(slot) == cert
+    check_imported(session, key, slot, alg)
+    expect_status(SECURITY_STATUS, session.sign, slot, alg, b"test",
+                  hashes.SHA256())
+    expect_status(WRONG_DATA, session.put_certificate, slot, wrong)
+    assert session.get_certificate(slot) == cert
+    assert session.get_slot_metadata(slot).public_key == key.public_key()
+    renewal = certificate(key)
+    session.put_certificate(slot, renewal)
+    assert session.get_certificate(slot) == renewal
+    session.delete_certificate(slot)
+    expect_status(NOT_FOUND, session.get_certificate, slot)
+    expect_status(NOT_SUPPORTED, session.get_slot_metadata, slot)
+    expect_status(WRONG_DATA, session.put_certificate, slot, wrong)
+    session.put_certificate(slot, cert)
+    assert session.get_slot_metadata(slot).public_key == key.public_key()
