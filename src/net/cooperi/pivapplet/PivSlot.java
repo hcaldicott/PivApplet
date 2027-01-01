@@ -25,6 +25,22 @@ public class PivSlot {
 	public static final byte P_ONCE = (byte)0x02;
 	public static final byte P_ALWAYS = (byte)0x03;
 
+//#if PIV_CERT_METADATA_FALLBACK
+	public static final byte CERT_NONE = 0;
+	public static final byte CERT_PENDING = 1;
+	public static final byte CERT_VERIFIED = 2;
+	public byte certState = CERT_NONE;
+	public byte[] certProof;
+
+	public void
+	clearCertProof()
+	{
+		certState = CERT_NONE;
+		if (certProof != null)
+			Util.arrayFillNonAtomic(certProof, (short)0,
+			    (short)certProof.length, (byte)0);
+	}
+//#endif
 	public boolean imported = false;
 	public File cert = null;
 

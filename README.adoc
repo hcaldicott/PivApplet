@@ -159,7 +159,7 @@ Currently available feature flags:
 Tested card configurations:
 
 |===
-|link:docs/feitian-a40cr.md[FEITIAN A40CR] | JC3.0.4 | `EePxLaD`
+|link:docs/feitian-a40cr.md[FEITIAN A40CR] | JC3.0.4 | `REexLaD`, `REexLaDC`
 |NXP J3H145        | JC3.0.4      | `REePSAx`, `REePSAxaD`
 |NXP J3D081        | JC2.2.2      | `RESAx`
 |NXP J2A040        | JC2.2.2      | `RESAx`

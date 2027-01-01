@@ -1,9 +1,8 @@
 # FEITIAN A40CR with the R502 contactless reader
 
-**Hardware result** — A locally built `EePxLaD` profile from upstream
-[v0.9.0](https://github.com/arekinath/PivApplet/tree/v0.9.0)
-ran on one A40CR. Slot 9C generated, imported and used P-384 keys over NFC.
-The v0.9.1 build has only been tested in simulation.
+Both v0.9.1 profiles `REexLaD` and `REexLaDC` were tested over NFC on one
+A40CR. The optional `C` flag enables the [certificate fallback](../test/metadata.md#optional-certificate-fallback)
+for imported EC keys.
 
 ## Configurations compared
 
@@ -17,7 +16,9 @@ is a dual-interface Java Card 3.0.4 model. The tested card reported GlobalPlatfo
 | `RAxaD` | Physical card, previous installation | Selectable. Advertised RSA-2048 and no EC algorithms. |
 | `REePAxaD` | Physical card, [upstream release](https://github.com/arekinath/PivApplet/releases/tag/v0.9.0) | Package loaded. Creating the applet instance returned `6985` twice. No selectable instance appeared. |
 | `EePxLaD` | Physical card, custom v0.9.0 build | Selectable. Advertised P-256 and P-384. Tested signing with P-384. |
-| `EexLaD` | jCardSim only | Generated and imported P-256 and P-384 keys passed the [metadata tests](../test/metadata.md). Physical compatibility is unverified. |
+| `EexLaD` | Physical card, v0.9.1 | Generated and imported P-384 keys signed successfully. Imported key metadata returned `6A81`. |
+| `REexLaD` | Physical card, v0.9.1 | RSA-2048 signing in 9A worked alongside P-256 and P-384 signing in 9C. |
+| `REexLaDC` | Physical card, v0.9.1 | P-256 and P-384 imports in 9C passed certificate matching, metadata, signing and PIN policy checks. |
 
 The two v0.9.0 builds attempted during deployment differed in three settings.
 The working profile enabled low transient memory mode and omitted RSA and
@@ -26,7 +27,7 @@ attestation. The full profile had 24,362 bytes of load components versus
 The results do not isolate which setting mattered. Status `6985` alone
 does not establish a memory shortage.
 
-## Reproduce the physical test build
+## Reproduce the v0.9.0 test build
 
 Use a fresh checkout of the exact upstream revision. The historical `P` flag
 selects precomputed-hash ECDSA. Upstream subsequently removed the separate
@@ -54,7 +55,7 @@ and zero warnings. The SHA-256 of the tested archive was
 A clean rebuild reproduced all nine load components byte for byte.
 Archive timestamps can change the file hash on rebuild.
 
-## Check a disposable card
+## v0.9.0 disposable card checks
 
 **Use a spare card and disposable keys.** Replacing an applet erases its data.
 Importing a key into slot 9C replaces the previous key there. This profile permits
@@ -86,9 +87,17 @@ slot 9B. YubiKit 5.9.2 required a test adapter to handle the missing field.
 After EC import, reading metadata for 9C returned `6F00` even though signatures
 verified. These observations apply to the physical v0.9.0 test.
 
-In v0.9.1 the applet reports the management key indicator and uses a native
-full-point operation for imported EC keys. Java Card 3.0.4 does not guarantee
-that operation. On a card without it, the applet reports `6A81` for imported
-EC key metadata.
-A hardware retest should compare the public key returned by unmodified YubiKit
-with the original imported public key before claiming full support.
+The v0.9.1 applet reports the management key indicator. On the tested A40CR,
+native full-point key agreement was unavailable. With `REexLaDC`, both
+`ykman` 5.9.2 and `yubico-piv-tool` 2.7.3 imported P-256 and P-384 keys
+and matching certificates in slot 9C. YubiKit returned the expected public
+key and imported origin after reconnecting.
+
+Import the key first, then use ordinary certificate import with an uncompressed
+certificate. The applet checks the match on-card and rejects a mismatched
+certificate without an additional PIN step.
+
+The optional `ykman piv certificates import --verify` checks metadata before
+writing. In the P-384 deletion test, this check returned `6A81` while the slot
+had no certificate. Ordinary import restored the metadata. With a matching
+certificate already stored, `--verify` passed for both curves.

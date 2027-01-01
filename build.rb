@@ -13,7 +13,8 @@ FLAGS = {
 	'x' => 'APPLET_EXTLEN',
 	'L' => 'APPLET_LOW_TRANSIENT',
 	'a' => 'PIV_SUPPORT_AES',
-	'D' => 'PIV_SUPPORT_3DES'
+	'D' => 'PIV_SUPPORT_3DES',
+	'C' => 'PIV_CERT_METADATA_FALLBACK'
 }
 
 def build(ver, jcver, flags)
@@ -40,6 +41,8 @@ build(VER, 'jc222', 'RSxLD')
 
 build(VER, 'jc304', 'ESxLaD')
 build(VER, 'jc304', 'EexLaD')
+build(VER, 'jc304', 'REexLaD')
+build(VER, 'jc304', 'REexLaDC')
 build(VER, 'jc304', 'RSxLaD')
 build(VER, 'jc304', 'REeSAa')
 build(VER, 'jc304', 'REeSAaD')

@@ -15,12 +15,49 @@ keys lacking that component. Never remove an existing applet without a recovery 
 | Empty asymmetric slot | `6A88` |
 | Generated EC key | Public key and generated origin |
 | Imported EC key with native XY support | Matching public key and imported origin |
+| Imported EC key with a verified certificate in a fallback build | Matching public key and imported origin |
 | Private key present but public component unavailable | `6A81` |
 
 The XY API was standardised in Java Card 3.0.5. Compiling with the 3.0.4 SDK
 does not establish hardware support. A card may support ECDSA signing without
 supporting XY. In that case, clients must handle unavailable imported-key metadata.
-The applet does not substitute an old public key or use certificate contents as proof.
+## Optional certificate fallback
+
+Enable `PIV_CERT_METADATA_FALLBACK` with `PIV_SUPPORT_EC` to add the `C`
+build flag. The default is off. The `REexLaDC` profile adds this option to
+`REexLaD`. It permits NFC access without VCI and is intended for lab testing.
+
+The fallback handles P-256 and P-384 in slots 9A, 9C, 9D and 9E when native
+full-point derivation is unavailable. It does not change RSA imports or
+generated key metadata.
+
+1. Import the private key with management authentication. During import
+   the applet makes one internal signature over 32 random bytes generated
+   on the card. This provisioning operation uses the incoming key without
+   a PIN. No caller can supply that message or retrieve the proof. Each
+   affected slot uses 137 bytes of proof storage plus object overhead.
+2. Write the matching certificate with management authentication. Use an
+   uncompressed DER X.509 certificate and an uncompressed EC point. The
+   applet locates the named-curve public key in SubjectPublicKeyInfo and
+   verifies the stored proof. The certificate write does not sign anything.
+   This tests key correspondence only. Validate the chain, validity period
+   and intended key usage separately.
+3. Read GET METADATA. Origin is imported and the public point is available.
+   Normal signing still follows the slot PIN policy.
+
+Use ordinary certificate import for the first write. In ykman 5.9.2,
+`certificates import --verify` requests metadata before writing and fails
+with `6A81` while the key is pending. Use `--verify` after the first
+successful binding. A direct YubiKit client can use `put_key`, then
+`put_certificate`, then `get_slot_metadata`. Avoid certificate compression.
+
+A mismatch returns `6A80` and preserves the previous verified association.
+A replacement key hides the previous certificate while the new key is pending.
+Deletion withdraws fallback metadata until a matching certificate is written
+again. The applet stages the incoming certificate separately, so allow space
+for the old and new objects during renewal. A provider that cannot create
+the internal proof may still support signing with metadata unavailable.
+
 
 ## Local tests
 
@@ -35,6 +72,9 @@ ant -DPIV_SUPPORT_RSA=false -DPIV_SUPPORT_EC=true -DPIV_SUPPORT_ECCP384=true \
     -DAPPLET_EXTLEN=true -DAPPLET_LOW_TRANSIENT=true \
     -DPIV_SUPPORT_AES=true -DPIV_SUPPORT_3DES=true clean dist
 ```
+
+To test the combined profile, change `-DPIV_SUPPORT_RSA=false` to
+`-DPIV_SUPPORT_RSA=true` and add `-DPIV_CERT_METADATA_FALLBACK=true`.
 
 After building with JDK 8, switch to JDK 17 for the simulator. Use a Python
 environment with yubikey-manager 5.9.2 and cryptography, plus
@@ -51,5 +91,7 @@ after an RSA import without a public component.
 
 A second run simulates a provider without XY in a temporary copy of the
 preprocessed source and checks the status and continued EC signing.
-No physical card is accessed. Simulator success alone cannot establish
+For a `C` build that second run also checks wrong keys and curves, malformed
+and compressed input, certificate renewal, deletion, key replacement and PIN
+enforcement. No physical card is accessed. Simulator success alone cannot establish
 device compatibility.
