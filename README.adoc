@@ -170,6 +170,10 @@ files (which can be used with jCardSim).
 To check the coding style, run `ant lint`. It downloads Checkstyle on first use,
 and applies the rules in `checkstyle.xml` to `src/`.
 
+To build the release profiles, set `JC_SDKS` to the directory containing
+`jc221_kit`, `jc222_kit` and `jc304_kit`, then run `ruby build.rb`.
+The versioned capfiles are written to `dist/`.
+
 You can also download pre-built capfiles from the
 https://github.com/arekinath/PivApplet/releases[releases page] here on GitHub.
 
@@ -207,10 +211,11 @@ abbreviations.
 
 ## Simulation
 
-Simulator testing for this project has so far been done on Linux, using
-jCardSim (both with and without a Virtual Smartcard Reader).
+To lint, build and test every profile with Docker, run `sh test/run.sh`. No card
+reader is needed: see link:test/README.md[Tests].
 
-The easiest way to do it on Linux is with a virtual reader:
+You can also run the applet in jCardSim yourself, to use it with other programs or
+a debugger. The easiest way to do it on Linux is with a virtual reader:
 
  1. Install `vsmartcard` (see
     http://frankmorgner.github.io/vsmartcard/virtualsmartcard/README.html[here],
