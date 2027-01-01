@@ -3,7 +3,7 @@
 import os
 
 from cryptography.hazmat.primitives import hashes
-from cryptography.hazmat.primitives.asymmetric import ec, rsa
+from cryptography.hazmat.primitives.asymmetric import ec, rsa, utils
 import pytest
 from yubikit.core import Tlv
 from yubikit.core.smartcard import AID
@@ -155,3 +155,40 @@ def test_reset(session, build, key_type, flag):
     session.verify_pin(PIN)
     sign(session, slot, alg)(key.public_key())
     expect_status(SECURITY_STATUS, sign, session, slot, alg)
+
+
+
+def sign_hash_command(digest):
+    return bytes(Tlv(0x7C, bytes(Tlv(0x82)) + bytes(Tlv(0x81, digest))))
+
+
+@pytest.mark.builds(algs=EC)
+def test_hash_lengths(session, build, alg):
+    """
+    Every hash length must work with both curves, chained or not. Only builds
+    with P-384 can sign a SHA-384 hash, even with a P-256 key.
+    """
+    slot = SLOT.CARD_AUTH
+    send = session.protocol.send_apdu
+    key = new_key(alg)
+    session.authenticate(DEFAULT_MANAGEMENT_KEY)
+    session.put_key(slot, key, pin_policy=PIN_POLICY.NEVER)
+    for algo in (hashes.SHA1(), hashes.SHA256(), hashes.SHA384()):
+        size = algo.digest_size
+        if size == 48 and "e" not in build.flags:
+            expect_status(NOT_SUPPORTED, send, 0, 0x87, alg, slot,
+                          sign_hash_command(bytes(size)))
+            continue
+        for digest in (os.urandom(size), b"\xff" * size,
+                       bytes(size - 1) + b"\x01"):
+            body = sign_hash_command(digest)
+            for split in (0, 7, len(body) - 3):
+                if split:
+                    send(0x10, 0x87, alg, slot, body[:split])
+                resp = send(0, 0x87, alg, slot, body[split:])
+                sig = Tlv.unpack(0x82, Tlv.unpack(0x7C, resp))
+                key.public_key().verify(
+                    sig, digest, ec.ECDSA(utils.Prehashed(algo)))
+    for size in (0, 19, 31, 33, 47, 49):
+        expect_status(WRONG_DATA, send, 0, 0x87, alg, slot,
+                      sign_hash_command(bytes(size)))
