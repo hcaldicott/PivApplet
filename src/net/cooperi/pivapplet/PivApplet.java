@@ -517,6 +517,17 @@ public class PivApplet extends Applet {
 //#endif
 	}
 
+	/*
+	 * If the card lost power or was deselected during a key import, this is
+	 * the first chance to wipe what had arrived so far.
+	 */
+	public boolean
+	select()
+	{
+		bufmgr.wipeLeftovers();
+		return (true);
+	}
+
 	public void
 	process(APDU apdu)
 	{
@@ -587,6 +598,8 @@ public class PivApplet extends Applet {
 			processGetVersion(apdu);
 			break;
 		case INS_IMPORT_ASYM:
+			if (chainBit != 0)
+				bufmgr.expectKey();
 			try {
 				processImportAsym(apdu);
 			} finally {
