@@ -363,20 +363,6 @@ public class PivApplet extends Applet
 			}
 		}
 
-		try {
-			ecdsaSha = Signature.getInstance(
-			    Signature.ALG_ECDSA_SHA, useResetMem);
-		} catch (CryptoException ex) {
-			if (ex.getReason() != CryptoException.NO_SUCH_ALGORITHM)
-				throw (ex);
-		}
-		try {
-			ecdsaSha256 = Signature.getInstance(
-			    ECParams.ALG_ECDSA_SHA_256, useResetMem);
-		} catch (CryptoException ex) {
-			if (ex.getReason() != CryptoException.NO_SUCH_ALGORITHM)
-				throw (ex);
-		}
 //#if PIV_SUPPORT_ECCP384
 		try {
 			ecdsaSha384 = Signature.getInstance(
@@ -386,6 +372,33 @@ public class PivApplet extends Applet
 				throw (ex);
 		}
 //#endif
+		/*
+		 * ECDSA only uses as much of the hash as fits the curve, so the
+		 * SHA-384 signer can also do the work of the smaller ones: see
+		 * signHash. They each use a lot of transient memory, so only
+		 * create them if there's no SHA-384 signer to use instead.
+		 */
+		boolean oneSigner = (ecdsaSha384 != null);
+//#if YKPIV_ATTESTATION
+		/* Attestation hashes on the card, which needs a matching signer. */
+		oneSigner = false;
+//#endif
+		if (!oneSigner) {
+			try {
+				ecdsaSha = Signature.getInstance(
+				    Signature.ALG_ECDSA_SHA, useResetMem);
+			} catch (CryptoException ex) {
+				if (ex.getReason() != CryptoException.NO_SUCH_ALGORITHM)
+					throw (ex);
+			}
+			try {
+				ecdsaSha256 = Signature.getInstance(
+				    ECParams.ALG_ECDSA_SHA_256, useResetMem);
+			} catch (CryptoException ex) {
+				if (ex.getReason() != CryptoException.NO_SUCH_ALGORITHM)
+					throw (ex);
+			}
+		}
 //#endif
 
 		challenge = JCSystem.makeTransientByteArray((short)16,
@@ -998,7 +1011,7 @@ public class PivApplet extends Applet
 		pushAlgorithm(PIV_ALG_RSA2048);
 //#endif
 //#if PIV_SUPPORT_EC
-		if (ecdsaSha != null || ecdsaSha256 != null) {
+		if (hasEcdsa()) {
 			pushAlgorithm(PIV_ALG_ECCP256);
 		}
 		if (ecdsaSha384 != null) {
@@ -1287,7 +1300,7 @@ public class PivApplet extends Applet
 //#endif
 //#if PIV_SUPPORT_EC
 		case PIV_ALG_ECCP256:
-			if (ecdsaSha == null && ecdsaSha256 == null) {
+			if (!hasEcdsa()) {
 				ISOException.throwIt(ISO7816.SW_WRONG_DATA);
 				return;
 			}
@@ -1312,7 +1325,7 @@ public class PivApplet extends Applet
 			slot.asymAlg = alg;
 			break;
 		case PIV_ALG_ECCP384:
-			if (ecdsaSha == null && ecdsaSha256 == null) {
+			if (!hasEcdsa()) {
 				ISOException.throwIt(ISO7816.SW_WRONG_DATA);
 				return;
 			}
@@ -1480,7 +1493,7 @@ public class PivApplet extends Applet
 //#endif
 //#if PIV_SUPPORT_EC
 		case PIV_ALG_ECCP256:
-			if (ecdsaSha == null && ecdsaSha256 == null) {
+			if (!hasEcdsa()) {
 				tlv.abort();
 				ISOException.throwIt(ISO7816.SW_WRONG_DATA);
 				return;
@@ -1500,7 +1513,7 @@ public class PivApplet extends Applet
 			slot.asymAlg = alg;
 			break;
 		case PIV_ALG_ECCP384:
-			if (ecdsaSha == null && ecdsaSha256 == null) {
+			if (!hasEcdsa()) {
 				tlv.abort();
 				ISOException.throwIt(ISO7816.SW_WRONG_DATA);
 				return;
@@ -1809,8 +1822,8 @@ public class PivApplet extends Applet
 	private void
 	prepareCertProof(PivSlot slot, byte[] scratch)
 	{
-		final Signature sig = slot.asymAlg == PIV_ALG_ECCP384 ?
-		    ecdsaSha384 : ecdsaSha256;
+		final Signature sig = ecdsaSigner(
+		    slot.asymAlg == PIV_ALG_ECCP384 ? (short)48 : (short)32);
 		if (sig == null)
 			return;
 		try {
@@ -1858,7 +1871,8 @@ public class PivApplet extends Applet
 		/*
 		 * CERT_PENDING gates metadata even if power is lost after setW.
 		 */
-		final Signature sig = large ? ecdsaSha384 : ecdsaSha256;
+		final Signature sig = ecdsaSigner(
+		    large ? (short)48 : (short)32);
 		final byte[] proof = slot.certProof;
 		boolean ok = false;
 		try {
@@ -2346,6 +2360,60 @@ public class PivApplet extends Applet
 //#endif
 
 //#if PIV_SUPPORT_EC
+	private boolean
+	hasEcdsa()
+	{
+		return (ecdsaSha != null || ecdsaSha256 != null ||
+		    ecdsaSha384 != null);
+	}
+
+	/* Returns the signer to use for a hash of this length, or null. */
+	private Signature
+	ecdsaSigner(final short hashLen)
+	{
+		if (hashLen == (short)20 && ecdsaSha != null)
+			return (ecdsaSha);
+		if (hashLen == (short)32 && ecdsaSha256 != null)
+			return (ecdsaSha256);
+		return (ecdsaSha384);
+	}
+
+	/*
+	 * Signs the hash in tempBuf, writing the signature to outBuf.
+	 *
+	 * The card insists on a hash of exactly the signer's own length. If we
+	 * have a shorter one, pad it so that the value signed is the same. ECDSA
+	 * takes the leftmost bits of the hash, up to the size of the curve, as
+	 * an integer (FIPS 186-5 6.4.1, SEC 1 4.1.3). So zeros to the left, up
+	 * to the size of the curve, don't change the integer, and any bytes
+	 * after that are ignored.
+	 */
+	private short
+	signHash(final Signature si, final APDU apdu, final byte alg,
+	    final short hashLen)
+	{
+		if (si != ecdsaSha384 || hashLen == (short)48) {
+			return (si.signPreComputedHash(tempBuf.data(),
+			    tempBuf.rpos(), hashLen,
+			    outBuf.data(), outBuf.wpos()));
+		}
+
+		final short curveLen = (alg == PIV_ALG_ECCP384) ?
+		    (short)48 : (short)32;
+		final short left = (short)(curveLen - hashLen);
+		final short end = (short)(left + hashLen);
+		/* We're done with the command, so its buffer is free to use. */
+		final byte[] buf = apdu.getBuffer();
+
+		/* The hash may already be in there, so move it first. */
+		Util.arrayCopyNonAtomic(tempBuf.data(), tempBuf.rpos(),
+		    buf, left, hashLen);
+		Util.arrayFillNonAtomic(buf, (short)0, left, (byte)0);
+		Util.arrayFillNonAtomic(buf, end, (short)(48 - end), (byte)0);
+		return (si.signPreComputedHash(buf, (short)0, (short)48,
+		    outBuf.data(), outBuf.wpos()));
+	}
+
 	private void
 	processGenAuthEcPlain(final APDU apdu, final PivSlot slot,
 	    byte alg, final byte key, final Readable input,
@@ -2390,20 +2458,15 @@ public class PivApplet extends Applet
 			break;
 		}
 
-		final Signature si;
-		switch (sLen) {
-		case 20:
-			si = ecdsaSha;
-			break;
-		case 32:
-			si = ecdsaSha256;
-			break;
-		case 48:
-			si = ecdsaSha384;
-			break;
-		default:
+		if (sLen != 20 && sLen != 32 && sLen != 48) {
 			tlv.abort();
 			ISOException.throwIt(ISO7816.SW_WRONG_DATA);
+			return;
+		}
+		final Signature si = ecdsaSigner(sLen);
+		if (si == null) {
+			tlv.abort();
+			ISOException.throwIt(ISO7816.SW_FUNC_NOT_SUPPORTED);
 			return;
 		}
 
@@ -2416,9 +2479,7 @@ public class PivApplet extends Applet
 		}
 
 		si.init(slot.asym.getPrivate(), Signature.MODE_SIGN);
-		cLen = si.signPreComputedHash(tempBuf.data(),
-		    tempBuf.rpos(), sLen,
-		    outBuf.data(), outBuf.wpos());
+		cLen = signHash(si, apdu, alg, sLen);
 		outBuf.write(cLen);
 
 		outgoing.reset();

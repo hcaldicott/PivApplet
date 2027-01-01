@@ -113,6 +113,13 @@ As of v0.9.1, ECDSA requires JavaCard 3.0.4+ and the host supplies the hash.
 For the hash-on-card extension used by older JavaCard 2.2.2 builds, see the
 https://github.com/arekinath/PivApplet/blob/v0.9.0/README.adoc[v0.9.0 documentation].
 
+Builds with P-384 and without attestation use the card's SHA-384 signer for
+every ECDSA signature, to save transient memory. Shorter hashes are padded, and
+the signatures are the same as those from a separate SHA-1 or SHA-256 signer.
+This relies on the card truncating the hash to fit a P-256 key, as set out in
+FIPS 186-5 and the JavaCard API. If P-256 signatures from a card fail or don't
+verify, please report it, and use a build with attestation or without P-384.
+
 ## Building the project
 
 We use https://github.com/martinpaljak/ant-javacard[ant-javacard] for builds.

@@ -8,7 +8,7 @@ import subprocess
 import sys
 
 from cryptography import x509
-from cryptography.hazmat.primitives.asymmetric import ec, padding, rsa
+from cryptography.hazmat.primitives.asymmetric import ec, padding, rsa, utils
 from cryptography.hazmat.primitives import hashes
 from yubikit.core import TRANSPORT, Tlv
 from yubikit.core.smartcard import AID, ApduError
@@ -212,6 +212,37 @@ def check_failed_generate(session, alg):
     print("PASS failed generate keeps PIN policy", alg.name)
 
 
+def check_hash_lengths(session):
+    """Every hash length must work with both curves, chained or not."""
+    session.authenticate(DEFAULT_MANAGEMENT_KEY)
+    slot = SLOT.CARD_AUTH
+    for alg, curve in ((KEY_TYPE.ECCP256, ec.SECP256R1()),
+                       (KEY_TYPE.ECCP384, ec.SECP384R1())):
+        key = ec.generate_private_key(curve)
+        session.put_key(slot, key, pin_policy=PIN_POLICY.NEVER)
+        for algo in (hashes.SHA1(), hashes.SHA256(), hashes.SHA384()):
+            size = algo.digest_size
+            for digest in (os.urandom(size), b"\xff" * size,
+                           bytes(size - 1) + b"\x01"):
+                body = bytes(Tlv(0x7C, bytes(Tlv(0x82)) +
+                                 bytes(Tlv(0x81, digest))))
+                for split in (0, 7, len(body) - 3):
+                    if split:
+                        session.protocol.send_apdu(
+                            0x10, 0x87, alg, slot, body[:split])
+                    resp = session.protocol.send_apdu(
+                        0, 0x87, alg, slot, body[split:])
+                    sig = Tlv.unpack(0x82, Tlv.unpack(0x7C, resp))
+                    key.public_key().verify(
+                        sig, digest, ec.ECDSA(utils.Prehashed(algo)))
+        for size in (0, 19, 31, 33, 47, 49):
+            body = bytes(Tlv(0x7C, bytes(Tlv(0x82)) +
+                             bytes(Tlv(0x81, bytes(size)))))
+            expect_status(0x6A80, lambda: session.protocol.send_apdu(
+                0, 0x87, alg, slot, body))
+        print("PASS all hash lengths", alg.name)
+
+
 def check_repeated_writes(session):
     session.authenticate(DEFAULT_MANAGEMENT_KEY)
     for size in (1800, 2000, 2100, 200, 2100):
@@ -241,6 +272,7 @@ if __name__ == "__main__":
                 algs.append(KEY_TYPE.RSA2048)
             for alg in algs:
                 check_failed_generate(session, alg)
+            check_hash_lengths(session)
             check_repeated_writes(session)
         finally:
             process.stdin.close()
