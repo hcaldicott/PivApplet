@@ -30,7 +30,7 @@ FULL = "full"
 NO_XY = "no-xy"
 # With as little transient memory as an A40CR, and as a JC30M48CR
 LIMITED = ("ram1493", "ram997")
-VARIANTS = (FULL,)
+VARIANTS = (FULL, NO_XY)
 
 # What uses transient memory, and its stand-in in Ram.java
 COUNTED = (

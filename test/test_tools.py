@@ -86,6 +86,25 @@ def test_yubico_reader(yubico):
     assert Reader.name in out.splitlines()
 
 
+def test_yubico_certificate(yubico):
+    """Make a key in 9A with a certificate, and see it in the status."""
+    status = yubico("-a", "status").decode()
+    assert re.search(r"^CHUID:\s+\w{20}", status, re.M)
+    assert re.search(r"^CCC:\s+\w{20}", status, re.M)
+    assert re.search(r"^PIN tries left:\s+5$", status, re.M)
+    assert "Slot 9a" not in status
+    pem = yubico("-a", "generate", "-s", "9a", "-A", "ECCP256")
+    request = ("-a", "selfsign-certificate", "-s", "9a", "-S", "/CN=test/")
+    yubico(*request, stdin=pem, ok=False)
+    cert = yubico("-a", "verify-pin", "-P", PIN, *request, stdin=pem)
+    self_signed(cert, public_key(pem))
+    yubico("-a", "import-certificate", "-s", "9a", stdin=cert)
+    status = yubico("-a", "status").decode()
+    assert re.search(r"^Slot 9a:", status, re.M)
+    assert re.search(r"Algorithm:\s+ECCP256$", status, re.M)
+    assert re.search(r"Subject DN:\s+CN=test$", status, re.M)
+
+
 @pytest.mark.parametrize("name, flag, kind, size", [
     ("RSA1024", "R", rsa.RSAPublicKey, 1024),
     ("RSA2048", "R", rsa.RSAPublicKey, 2048),

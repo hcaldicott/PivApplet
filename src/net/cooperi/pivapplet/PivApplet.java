@@ -48,7 +48,7 @@ public class PivApplet extends Applet {
 
 	private static final byte[] APP_NAME = {
 	    'P', 'i', 'v', 'A', 'p', 'p', 'l', 'e', 't', ' ',
-	    'v', '0', '.', '9', '.', '0', '/',
+	    'v', '0', '.', '9', '.', '1', '/',
 //#if PIV_SUPPORT_RSA
 	    'R',
 //#endif
@@ -193,6 +193,9 @@ public class PivApplet extends Applet {
 	private Signature rsaSha256 = null;
 	private KeyAgreement ecdh = null;
 	private KeyAgreement ecdhSha = null;
+//#if PIV_SUPPORT_EC
+	private KeyAgreement importXY = null;
+//#endif
 
 	private static final byte MAX_SLOTS = (byte)17;
 
@@ -715,6 +718,22 @@ public class PivApplet extends Applet {
 			return;
 		}
 
+		/*
+		 * Avoid returning partial records or calling getters on empty
+		 * keys.
+		 */
+		if (key != (byte)0x9B) {
+			if (slot.asym == null ||
+			    !slot.asym.getPrivate().isInitialized()) {
+				ISOException.throwIt((short)0x6A88);
+				return;
+			}
+			if (!slot.asym.getPublic().isInitialized()) {
+				ISOException.throwIt(ISO7816.SW_FUNC_NOT_SUPPORTED);
+				return;
+			}
+		}
+
 		outgoing.reset();
 		wtlv.start(outgoing);
 		outgoingLe = apdu.setOutgoing();
@@ -743,13 +762,10 @@ public class PivApplet extends Applet {
 		wtlv.writeByte(slot.pinPolicy);
 		wtlv.writeByte((byte)0x01);
 
-		wtlv.writeTagRealLen((byte)0x03, (short)1);
-		if (slot.imported)
-			wtlv.writeByte((byte)1);
-		else
-			wtlv.writeByte((byte)0);
-
 		if (slot.asym != null) {
+			/* Yubico origin: 1 = generated, 2 = imported. */
+			wtlv.writeTagRealLen((byte)0x03, (short)1);
+			wtlv.writeByte(slot.imported ? (byte)2 : (byte)1);
 			short len;
 			switch (slot.asymAlg) {
 //#if PIV_SUPPORT_RSA
@@ -778,7 +794,7 @@ public class PivApplet extends Applet {
 			case PIV_ALG_ECCP384:
 				ECPublicKey epubk =
 				    (ECPublicKey)slot.asym.getPublic();
-				final short eclen = (short)(epubk.getSize() / 2);
+				final short eclen = (short)(epubk.getSize() / 4);
 
 				wtlv.push((byte)0x04, (short)(eclen + 4));
 				wtlv.push((byte)0x86, (short)(eclen + 1));
@@ -1643,7 +1659,56 @@ public class PivApplet extends Applet {
 			ISOException.throwIt(ISO7816.SW_WRONG_DATA);
 			return;
 		}
+//#if PIV_SUPPORT_EC
+		if (alg == PIV_ALG_ECCP256 || alg == PIV_ALG_ECCP384)
+			initImportedPublicKey(slot, buffer);
+//#endif
 	}
+
+//#if PIV_SUPPORT_EC
+	/*
+	 * A standard EC import supplies only the private component. Ask the
+	 * card for the corresponding public point, using the fixed curve base.
+	 * Do this once, during authenticated import, never during GET METADATA.
+	 */
+	private void
+	initImportedPublicKey(final PivSlot slot, final byte[] scratch)
+	{
+		final byte[] base = slot.asymAlg == PIV_ALG_ECCP256 ?
+		    ECParams.nistp256_G : ECParams.nistp384_G;
+		final ECPublicKey pub = (ECPublicKey)slot.asym.getPublic();
+		try {
+			if (importXY == null && ecdh != null &&
+			    ecdh.getAlgorithm() == ALG_EC_SVDP_DH_PLAIN_XY)
+				importXY = ecdh;
+			if (importXY == null)
+				importXY = KeyAgreement.getInstance(
+				    ALG_EC_SVDP_DH_PLAIN_XY, useResetMem);
+			importXY.init(slot.asym.getPrivate());
+			final short len = importXY.generateSecret(base,
+			    (short)0, (short)base.length, scratch, (short)0);
+			if (len == (short)base.length && scratch[0] == (byte)0x04) {
+				pub.setW(scratch, (short)0, len);
+				return;
+			}
+		} catch (CryptoException ex) {
+			/*
+			 * Older cards may only implement X-only key agreement.
+			 */
+			if (ex.getReason() != CryptoException.NO_SUCH_ALGORITHM &&
+			    ex.getReason() != CryptoException.ILLEGAL_VALUE)
+				throw (ex);
+		} catch (SystemException ex) {
+			if (ex.getReason() != SystemException.NO_TRANSIENT_SPACE &&
+			    ex.getReason() != SystemException.NO_RESOURCE)
+				throw (ex);
+		}
+		/*
+		 * Preserve private-key import and report unavailable metadata.
+		 */
+		pub.clearKey();
+	}
+//#endif
 
 	private void
 	processSetMgmtKey(APDU apdu)

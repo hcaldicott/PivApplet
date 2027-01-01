@@ -2,7 +2,7 @@
 
 require 'fileutils'
 
-VER = "0.9.0"
+VER = "0.9.1"
 
 FLAGS = {
 	'R' => 'PIV_SUPPORT_RSA',
@@ -40,6 +40,7 @@ PROFILES = [
 	'jc222-RSxLD',
 
 	'jc304-ESxLaD',
+	'jc304-EexLaD',
 	'jc304-RSxLaD',
 	'jc304-REeSAa',
 	'jc304-REeSAaD',

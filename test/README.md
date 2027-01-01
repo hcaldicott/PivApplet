@@ -29,6 +29,10 @@ The name of each test ends with the profile and variant which it ran on, such as
 `jc304-EexLaDC-ram1493`. Most tests run on all the variants of a build:
 
 - `full`: the applet as it is, on a card with plenty of memory.
+- `no-xy`, for builds with EC support: without native full-point key agreement,
+  like a card which can't derive the public key of an imported EC key. For a `C`
+  build this also checks wrong keys and curves, malformed and compressed
+  certificates, renewal and deletion.
 
 ## How it works
 

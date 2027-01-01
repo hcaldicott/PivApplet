@@ -65,12 +65,21 @@ public class BufferManager {
 				dogc = true;
 			}
 		}
-		if (dogc) {
-			try {
-				JCSystem.requestObjectDeletion();
-			} catch (Exception e) {
-				gcBlewUp = true;
-			}
+		if (dogc)
+			requestDeletion();
+	}
+
+	/*
+	 * Keep the exception local separate from the short loop index for
+	 * the Java Card 2.2.1 verifier.
+	 */
+	private void
+	requestDeletion()
+	{
+		try {
+			JCSystem.requestObjectDeletion();
+		} catch (Exception e) {
+			gcBlewUp = true;
 		}
 	}
 
