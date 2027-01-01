@@ -13,10 +13,19 @@ import javacard.framework.Util;
 
 public class TlvWriter {
 /*#if APPLET_LOW_TRANSIENT
-	private static final short STACK_SIZE = (short)4;
+	private static final boolean lowTransient = true;
 #else*/
-	private static final short STACK_SIZE = (short)8;
+	private static final boolean lowTransient = false;
 //#endif
+//#if YKPIV_ATTESTATION
+	private static final boolean attestation = true;
+/*#else
+	private static final boolean attestation = false;
+#endif*/
+
+	/* Tags can be 7 deep in an attestation certificate, otherwise 4. */
+	private static final short STACK_SIZE =
+	    (short)((lowTransient && !attestation) ? 4 : 8);
 
 	private static final byte PTR = 0;
 

@@ -113,12 +113,12 @@ As of v0.9.1, ECDSA requires JavaCard 3.0.4+ and the host supplies the hash.
 For the hash-on-card extension used by older JavaCard 2.2.2 builds, see the
 https://github.com/arekinath/PivApplet/blob/v0.9.0/README.adoc[v0.9.0 documentation].
 
-Builds with P-384 and without attestation use the card's SHA-384 signer for
-every ECDSA signature, to save transient memory. Shorter hashes are padded, and
-the signatures are the same as those from a separate SHA-1 or SHA-256 signer.
+To save transient memory, builds with P-384 use the card's SHA-384 signer for
+every ECDSA signature. Shorter hashes are padded, and the signatures are the
+same as those from a separate SHA-1 or SHA-256 signer.
 This relies on the card truncating the hash to fit a P-256 key, as set out in
 FIPS 186-5 and the JavaCard API. If P-256 signatures from a card fail or don't
-verify, please report it, and use a build with attestation or without P-384.
+verify, please report it, and use a build without P-384.
 
 ## Attestation
 
@@ -132,6 +132,9 @@ anything by itself, so record this certificate, or replace it with one for the
 same key signed by your own CA, while you still trust the card. Attestations
 take their issuer and validity from it. A PIV reset makes a new attestation key
 and certificate, unlike on a YubiKey.
+
+Attestations are signed with SHA-256, as on a YubiKey, and the attestation key
+can be any type which the build supports. The card must support SHA-256.
 
 ## Building the project
 
@@ -174,7 +177,7 @@ Currently available feature flags:
 |`PIV_STRICT_CONTACTLESS` | `S` | Block most slots and keys from use over contactless (strictly conform to the PIV spec)
 |`YKPIV_ATTESTATION`      | `A` | Enable YubicoPIV-style attestation slot and command
 |`APPLET_EXTLEN`          | `x` | Support for extended APDUs. Some cards have bugs that make this feature malfunction (e.g. ACOSJ)
-|`APPLET_LOW_TRANSIENT`   | `L` | Reduce required transient memory for the applet by shrinking buffers. Reduces maximum certificate size and may impact performance. Cannot be used with `YKPIV_ATTESTATION`.
+|`APPLET_LOW_TRANSIENT`   | `L` | Reduce required transient memory for the applet by shrinking buffers. Reduces maximum certificate size and may impact performance.
 |`PIV_CERT_METADATA_FALLBACK` | `C` | On cards which can't work out the public key of an imported EC key, take it from the key's certificate. See link:docs/metadata.md[PIV metadata].
 |===
 

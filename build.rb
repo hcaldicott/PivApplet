@@ -43,6 +43,7 @@ PROFILES = [
 	'jc304-ESxLaD',
 	'jc304-EexLaD',
 	'jc304-EexLaDC',
+	'jc304-EeAxLaDC',
 	'jc304-REexLaD',
 	'jc304-REexLaDC',
 	'jc304-RSxLaD',

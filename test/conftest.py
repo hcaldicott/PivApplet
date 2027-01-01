@@ -75,9 +75,10 @@ class Build:
         if self.variant == NO_XY:
             return "E" in self.flags
         if self.variant in LIMITED:
-            # The JC30M48CR doesn't support P-384
-            return "L" in self.flags and (self.ram > 997 or
-                                          "e" not in self.flags)
+            # Every build can be installed on a card like the A40CR, but
+            # the JC30M48CR needs low transient mode, and has no P-384.
+            return self.ram > 997 or ("L" in self.flags and
+                                      "e" not in self.flags)
         return True
 
 

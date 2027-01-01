@@ -24,6 +24,7 @@ import javacard.security.ECPublicKey;
 import javacard.security.KeyAgreement;
 import javacard.security.KeyBuilder;
 import javacard.security.KeyPair;
+import javacard.security.MessageDigest;
 import javacard.security.PrivateKey;
 import javacard.security.PublicKey;
 import javacard.security.RSAPrivateCrtKey;
@@ -203,8 +204,9 @@ public class PivApplet extends Applet {
 	private Signature ecdsaSha = null;
 	private Signature ecdsaSha256 = null;
 	private Signature ecdsaSha384 = null;
-	private Signature rsaSha = null;
-	private Signature rsaSha256 = null;
+//#if YKPIV_ATTESTATION
+	private MessageDigest attHash = null;
+//#endif
 	private KeyAgreement ecdh = null;
 	private KeyAgreement ecdhSha = null;
 //#if PIV_SUPPORT_EC
@@ -271,7 +273,7 @@ public class PivApplet extends Applet {
 	private static final byte ALG_EC_SVDP_DH_PLAIN = (byte)3;
 	private static final byte ALG_EC_SVDP_DHC_PLAIN = (byte)4;
 	private static final byte ALG_EC_SVDP_DH_PLAIN_XY = (byte)6;
-	private static final byte ALG_RSA_SHA_256_PKCS1 = (byte)40;
+	private static final byte ALG_SHA_256 = (byte)4;
 
 	public static void
 	install(byte[] info, short off, byte len)
@@ -300,23 +302,6 @@ public class PivApplet extends Applet {
 
 //#if PIV_SUPPORT_RSA
 		rsaPkcs1 = Cipher.getInstance(Cipher.ALG_RSA_NOPAD, useResetMem);
-
-//#if YKPIV_ATTESTATION
-		try {
-			rsaSha = Signature.getInstance(
-			    Signature.ALG_RSA_SHA_PKCS1, useResetMem);
-		} catch (CryptoException ex) {
-			if (ex.getReason() != CryptoException.NO_SUCH_ALGORITHM)
-				throw (ex);
-		}
-		try {
-			rsaSha256 = Signature.getInstance(
-			    ALG_RSA_SHA_256_PKCS1, useResetMem);
-		} catch (CryptoException ex) {
-			if (ex.getReason() != CryptoException.NO_SUCH_ALGORITHM)
-				throw (ex);
-		}
-//#endif
 //#endif
 
 //#if PIV_SUPPORT_EC
@@ -376,12 +361,7 @@ public class PivApplet extends Applet {
 		 * signHash. They each use a lot of transient memory, so only
 		 * create them if there's no SHA-384 signer to use instead.
 		 */
-		boolean oneSigner = (ecdsaSha384 != null);
-//#if YKPIV_ATTESTATION
-		/* Attestation hashes on the card, which needs a matching signer. */
-		oneSigner = false;
-//#endif
-		if (!oneSigner) {
+		if (ecdsaSha384 == null) {
 			try {
 				ecdsaSha = Signature.getInstance(
 				    Signature.ALG_ECDSA_SHA, useResetMem);
@@ -396,6 +376,20 @@ public class PivApplet extends Applet {
 				if (ex.getReason() != CryptoException.NO_SUCH_ALGORITHM)
 					throw (ex);
 			}
+		}
+//#endif
+
+//#if YKPIV_ATTESTATION
+		/*
+		 * Attestation hashes on the card. Everything else gets its hash
+		 * from the host, so keep this apart from the signers: it uses
+		 * less transient memory than another one of them would.
+		 */
+		try {
+			attHash = MessageDigest.getInstance(ALG_SHA_256, false);
+		} catch (CryptoException ex) {
+			if (ex.getReason() != CryptoException.NO_SUCH_ALGORITHM)
+				throw (ex);
 		}
 //#endif
 
@@ -515,7 +509,7 @@ public class PivApplet extends Applet {
 		initCHUID();
 		initKEYHIST();
 //#if YKPIV_ATTESTATION
-		initAttestation();
+		initAttestation(null);
 //#endif
 	}
 
@@ -933,7 +927,8 @@ public class PivApplet extends Applet {
 			return;
 		}
 
-		writeAttestationCert(slot);
+		/* We only needed the header, so the rest is free to use. */
+		writeAttestationCert(slot, buffer);
 
 		sendOutgoing(apdu);
 	}
@@ -1325,6 +1320,14 @@ public class PivApplet extends Applet {
 			ISOException.throwIt(ISO7816.SW_WRONG_DATA);
 			return;
 		}
+
+//#if YKPIV_ATTESTATION
+		/* Don't replace the attestation key with one we can't use. */
+		if (key == (byte)0xF9 && !canAttestWith(alg)) {
+			ISOException.throwIt(ISO7816.SW_WRONG_DATA);
+			return;
+		}
+//#endif
 
 //#if PIV_SUPPORT_EC
 		final ECPrivateKey ecPriv;
@@ -2435,7 +2438,7 @@ public class PivApplet extends Applet {
 	}
 
 	/*
-	 * Signs the hash in tempBuf, writing the signature to outBuf.
+	 * Pads a hash to 48 bytes, for the SHA-384 signer.
 	 *
 	 * The card insists on a hash of exactly the signer's own length. If we
 	 * have a shorter one, pad it so that the value signed is the same. ECDSA
@@ -2444,6 +2447,23 @@ public class PivApplet extends Applet {
 	 * to the size of the curve, don't change the integer, and any bytes
 	 * after that are ignored.
 	 */
+	private void
+	padHash(final byte alg, final byte[] src, final short srcOff,
+	    final short hashLen, final byte[] dst, final short dstOff)
+	{
+		final short curveLen = (alg == PIV_ALG_ECCP384) ?
+		    (short)48 : (short)32;
+		final short left = (short)(curveLen - hashLen);
+
+		/* They may overlap, so move the hash first. */
+		Util.arrayCopyNonAtomic(src, srcOff,
+		    dst, (short)(dstOff + left), hashLen);
+		Util.arrayFillNonAtomic(dst, dstOff, left, (byte)0);
+		Util.arrayFillNonAtomic(dst, (short)(dstOff + curveLen),
+		    (short)(48 - curveLen), (byte)0);
+	}
+
+	/* Signs the hash in tempBuf, writing the signature to outBuf. */
 	private short
 	signHash(final Signature si, final APDU apdu, final byte alg,
 	    final short hashLen)
@@ -2454,18 +2474,10 @@ public class PivApplet extends Applet {
 			    outBuf.data(), outBuf.wpos()));
 		}
 
-		final short curveLen = (alg == PIV_ALG_ECCP384) ?
-		    (short)48 : (short)32;
-		final short left = (short)(curveLen - hashLen);
-		final short end = (short)(left + hashLen);
 		/* We're done with the command, so its buffer is free to use. */
 		final byte[] buf = apdu.getBuffer();
-
-		/* The hash may already be in there, so move it first. */
-		Util.arrayCopyNonAtomic(tempBuf.data(), tempBuf.rpos(),
-		    buf, left, hashLen);
-		Util.arrayFillNonAtomic(buf, (short)0, left, (byte)0);
-		Util.arrayFillNonAtomic(buf, end, (short)(48 - end), (byte)0);
+		padHash(alg, tempBuf.data(), tempBuf.rpos(), hashLen,
+		    buf, (short)0);
 		return (si.signPreComputedHash(buf, (short)0, (short)48,
 		    outBuf.data(), outBuf.wpos()));
 	}
@@ -3120,7 +3132,7 @@ public class PivApplet extends Applet {
 		initCHUID();
 		initKEYHIST();
 //#if YKPIV_ATTESTATION
-		initAttestation();
+		initAttestation(apdu.getBuffer());
 //#endif
 
 		try {
@@ -3576,12 +3588,12 @@ public class PivApplet extends Applet {
 
 //#if YKPIV_ATTESTATION
 	private void
-	initAttestation()
+	initAttestation(final byte[] scratch)
 	{
 		final PivSlot atslot = slots[SLOT_F9];
 
 //#if PIV_SUPPORT_EC
-		if (ecdsaSha != null || ecdsaSha256 != null) {
+		if (canAttestWith(PIV_ALG_ECCP256)) {
 			atslot.asymAlg = PIV_ALG_ECCP256;
 			final ECPrivateKey ecPriv;
 			final ECPublicKey ecPub;
@@ -3602,7 +3614,7 @@ public class PivApplet extends Applet {
 		atslot.imported = false;
 
 		try {
-			writeAttestationCert(atslot);
+			writeAttestationCert(atslot, scratch);
 		} catch (Exception ex) {
 			/* Ignore it, we just won't make a self-signed one */
 			freeBuffers();
@@ -3641,9 +3653,12 @@ public class PivApplet extends Applet {
 	    (byte)0x2A, (byte)0x86, (byte)0x48, (byte)0x86, (byte)0xF7,
 	    (byte)0x0D, (byte)0x01, (byte)0x01, (byte)0x01
 	};
-	private static final byte[] OID_RSA_SHA = {
-	    (byte)0x2A, (byte)0x86, (byte)0x48, (byte)0x86, (byte)0xF7,
-	    (byte)0x0D, (byte)0x01, (byte)0x01, (byte)0x05
+	/* DigestInfo for SHA-256, up to the hash itself (RFC 8017 9.2) */
+	private static final byte[] RSA_SHA256_INFO = {
+	    (byte)0x30, (byte)0x31, (byte)0x30, (byte)0x0D, (byte)0x06,
+	    (byte)0x09, (byte)0x60, (byte)0x86, (byte)0x48, (byte)0x01,
+	    (byte)0x65, (byte)0x03, (byte)0x04, (byte)0x02, (byte)0x01,
+	    (byte)0x05, (byte)0x00, (byte)0x04, (byte)0x20
 	};
 	private static final byte[] OID_RSA_SHA256 = {
 	    (byte)0x2A, (byte)0x86, (byte)0x48, (byte)0x86, (byte)0xF7,
@@ -3651,10 +3666,6 @@ public class PivApplet extends Applet {
 	};
 //#endif
 //#if PIV_SUPPORT_EC
-	private static final byte[] OID_ECDSA_SHA = {
-	    (byte)0x2A, (byte)0x86, (byte)0x48, (byte)0xCE, (byte)0x3D,
-	    (byte)0x04, (byte)0x01
-	};
 	private static final byte[] OID_ECDSA_SHA256 = {
 	    (byte)0x2A, (byte)0x86, (byte)0x48, (byte)0xCE, (byte)0x3D,
 	    (byte)0x04, (byte)0x03, (byte)0x02
@@ -3715,54 +3726,110 @@ public class PivApplet extends Applet {
 		wtlv.writeByte(hexLow);
 	}
 
-	private Signature
-	getAttestationSigner(final PivSlot atslot)
+	/* Can an attestation key of this type sign a SHA-256 hash? */
+	private boolean
+	canAttestWith(final byte alg)
 	{
-		switch (atslot.asymAlg) {
+		if (attHash == null)
+			return (false);
+		switch (alg) {
 //#if PIV_SUPPORT_RSA
 		case PIV_ALG_RSA1024:
 		case PIV_ALG_RSA2048:
-			return (rsaSha256 != null ? rsaSha256 : rsaSha);
+			return (true);
 //#endif
 //#if PIV_SUPPORT_EC
 		case PIV_ALG_ECCP256:
 		case PIV_ALG_ECCP384:
-			return (ecdsaSha256 != null ? ecdsaSha256 : ecdsaSha);
+			return (ecdsaSigner((short)32) != null);
 //#endif
 		default:
-			return (null);
+			return (false);
 		}
+	}
+
+	private static boolean
+	isRsa(final byte alg)
+	{
+		return (alg == PIV_ALG_RSA1024 || alg == PIV_ALG_RSA2048);
 	}
 
 	private void
 	writeX509SigAlg(final PivSlot atslot)
 	{
-		final Signature si = getAttestationSigner(atslot);
-		byte[] oid = null;
-		boolean isRsa = false;
-
+		wtlv.push(ASN1_SEQ);
+		wtlv.push(ASN1_OID);
 //#if PIV_SUPPORT_RSA
-		if (si == rsaSha256 || si == rsaSha) {
-			oid = (si == rsaSha256) ? OID_RSA_SHA256 : OID_RSA_SHA;
-			isRsa = true;
+		if (isRsa(atslot.asymAlg)) {
+			wtlv.write(OID_RSA_SHA256, (short)0,
+			    (short)OID_RSA_SHA256.length);
+			wtlv.pop();
+			wtlv.push(ASN1_NULL);
 		}
 //#endif
 //#if PIV_SUPPORT_EC
-		if (si == ecdsaSha256)
-			oid = OID_ECDSA_SHA256;
-		else if (si == ecdsaSha)
-			oid = OID_ECDSA_SHA;
-//#endif
-
-		wtlv.push(ASN1_SEQ);
-		wtlv.push(ASN1_OID);
-		wtlv.write(oid, (short)0, (short)oid.length);
-		wtlv.pop();
-		if (isRsa) {
-			wtlv.push(ASN1_NULL);
-			wtlv.pop();
+		if (!isRsa(atslot.asymAlg)) {
+			wtlv.write(OID_ECDSA_SHA256, (short)0,
+			    (short)OID_ECDSA_SHA256.length);
 		}
+//#endif
 		wtlv.pop();
+		wtlv.pop();
+	}
+
+	/*
+	 * Finishes attHash and signs the result, using the same signers as
+	 * any other signature. Needs siglen bytes at off, and 48 in tmp.
+	 *
+	 * The signature can go to persistent memory, but tmp must be in RAM. A
+	 * FEITIAN A40CR signed a hash of all zeros when we finished and padded
+	 * it in persistent memory, without any error.
+	 */
+	private short
+	signAttestation(final PivSlot atslot, final byte[] tmp,
+	    final short tmpOff, final byte[] buf, final short off,
+	    final short siglen)
+	{
+//#if PIV_SUPPORT_RSA
+		if (isRsa(atslot.asymAlg)) {
+			/* Use RAM for the whole block too, if there's room. */
+			final boolean fits =
+			    (short)(tmp.length - tmpOff) >= siglen;
+			final byte[] in = fits ? tmp : buf;
+			final short inOff = fits ? tmpOff : off;
+			/* PKCS#1 v1.5: 00 01 FF ... FF 00 DigestInfo hash */
+			final short hash = (short)(inOff + siglen - 32);
+			final short info = (short)(hash -
+			    (short)RSA_SHA256_INFO.length);
+			attHash.doFinal(certSerial, (short)0, (short)0,
+			    tmp, tmpOff);
+			Util.arrayCopyNonAtomic(tmp, tmpOff, in, hash,
+			    (short)32);
+			Util.arrayCopyNonAtomic(RSA_SHA256_INFO, (short)0,
+			    in, info, (short)RSA_SHA256_INFO.length);
+			Util.arrayFillNonAtomic(in, inOff,
+			    (short)(info - inOff), (byte)0xFF);
+			in[inOff] = (byte)0x00;
+			in[(short)(inOff + 1)] = (byte)0x01;
+			in[(short)(info - 1)] = (byte)0x00;
+			rsaPkcs1.init(atslot.asym.getPrivate(),
+			    Cipher.MODE_ENCRYPT);
+			return (rsaPkcs1.doFinal(in, inOff, siglen, buf, off));
+		}
+//#endif
+//#if PIV_SUPPORT_EC
+		final Signature si = ecdsaSigner((short)32);
+		short len = (short)32;
+		attHash.doFinal(certSerial, (short)0, (short)0, tmp, tmpOff);
+		if (si == ecdsaSha384) {
+			padHash(atslot.asymAlg, tmp, tmpOff, len, tmp, tmpOff);
+			len = (short)48;
+		}
+		si.init(atslot.asym.getPrivate(), Signature.MODE_SIGN);
+		return (si.signPreComputedHash(tmp, tmpOff, len, buf, off));
+/*#else
+		return ((short)0);
+#endif*/
 	}
 
 	/* Offset of the contents of the DER element at off, or -1. */
@@ -4094,13 +4161,12 @@ public class PivApplet extends Applet {
 	}
 
 	private void
-	writeAttestationCert(PivSlot slot)
+	writeAttestationCert(PivSlot slot, final byte[] scratch)
 	{
 		final PivSlot atslot = slots[SLOT_F9];
-		final Signature si = getAttestationSigner(atslot);
 		short avail, len;
 
-		if (si == null) {
+		if (!canAttestWith(atslot.asymAlg)) {
 			ISOException.throwIt(ISO7816.SW_INCORRECT_P1P2);
 			return;
 		}
@@ -4116,36 +4182,56 @@ public class PivApplet extends Applet {
 		 * size of the key for each. EC uses two integers of that size.
 		 */
 		short siglen = (short)(atslot.asym.getPrivate().getSize() / 8);
-		if (atslot.asymAlg != PIV_ALG_RSA1024 &&
-		    atslot.asymAlg != PIV_ALG_RSA2048)
+		if (!isRsa(atslot.asymAlg))
 			siglen = (short)(2 * siglen + 8);
 		short publen = (short)(slot.asym.getPublic().getSize() / 8);
-		if (slot.asymAlg != PIV_ALG_RSA1024 &&
-		    slot.asymAlg != PIV_ALG_RSA2048)
+		if (!isRsa(slot.asymAlg))
 			publen = (short)(2 * publen + 1);
 
 		/*
 		 * The last command may have left the writer using the APDU
 		 * buffer, which we can't do here: the certificate is too long.
-		 * Everything else of a fixed size comes to less than 256.
+		 * Everything else comes to less than 192 bytes, or 256 with our
+		 * own issuer and validity.
 		 */
-		len = (short)((short)256 + siglen + publen);
-		if (slot.id != (byte)0xF9) {
+		len = (short)((short)192 + siglen + publen);
+		if (slot.id == (byte)0xF9) {
+			len += (short)64;
+		} else {
 			len += attCertFieldLen(ATT_CERT_SUBJECT);
 			len += attCertFieldLen(ATT_CERT_VALIDITY);
 		}
 		freeBuffers();
+		/* Do this first, as it has to be in RAM: see signAttestation. */
+		byte[] tmp = scratch;
+		short tmpOff = ISO7816.OFFSET_CDATA;
+		if (scratch == null) {
+			bufmgr.alloc((short)48, outBuf);
+			tmp = outBuf.data();
+			tmpOff = outBuf.wpos();
+			if (JCSystem.isTransient(tmp) ==
+			    JCSystem.NOT_A_TRANSIENT_OBJECT) {
+				/*
+				 * Too little is free for a whole buffer, but
+				 * this is smaller. Without it, we can't sign.
+				 */
+				tmp = JCSystem.makeTransientByteArray(
+				    (short)48, JCSystem.CLEAR_ON_DESELECT);
+				tmpOff = (short)0;
+				bufmgr.requestDeletion();
+			}
+		}
 		wtlv.useChunk(len);
 		wtlv.start(outgoing);
 		writeX509CertInfo(slot);
 		wtlv.end();
 
-		si.init(atslot.asym.getPrivate(), Signature.MODE_SIGN);
+		attHash.reset();
 
 		avail = outgoing.available();
 		while (avail > 0) {
 			final short read = outgoing.readPartial(tempBuf, avail);
-			si.update(tempBuf.data(), tempBuf.rpos(), read);
+			attHash.update(tempBuf.data(), tempBuf.rpos(), read);
 			avail -= read;
 		}
 
@@ -4163,8 +4249,8 @@ public class PivApplet extends Applet {
 		wtlv.push(ASN1_BITSTRING, (short)(siglen + 1));
 		wtlv.writeByte((byte)0x00);	/* no borrowed bits */
 		wtlv.startReserve(siglen, tempBuf);
-		len = si.sign(certSerial, (short)0, (short)0, tempBuf.data(),
-		    tempBuf.wpos());
+		len = signAttestation(atslot, tmp, tmpOff, tempBuf.data(),
+		    tempBuf.wpos(), siglen);
 		wtlv.endReserve(len);
 		wtlv.pop();
 

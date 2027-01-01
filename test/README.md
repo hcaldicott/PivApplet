@@ -33,12 +33,12 @@ The name of each test ends with the profile and variant which it ran on, such as
   like a card which can't derive the public key of an imported EC key. For a `C`
   build this also checks wrong keys and curves, malformed and compressed
   certificates, renewal and deletion.
-- `ram1493`, for builds with `APPLET_LOW_TRANSIENT`: counts transient memory as a
-  FEITIAN A40CR does, using
+- `ram1493`: counts transient memory as a FEITIAN A40CR does, using
   [sizes measured on one](../docs/feitian-a40cr.md#transient-memory), and stops at
   the same 1,493 bytes. It's without full-point key agreement too.
-- `ram997`, for those without P-384: the same with 997 bytes. That's as little as
-  the JC30M48CR has, but still with the signer sizes of the A40CR.
+- `ram997`, for builds with `APPLET_LOW_TRANSIENT` but not P-384: the same with 997
+  bytes. That's as little as the JC30M48CR has, but still with the signer sizes of
+  the A40CR.
 
 With limited memory, `test_flash_wear.py` checks that signing, attestation and
 ordinary certificates don't write to buffers in flash, which wears out.

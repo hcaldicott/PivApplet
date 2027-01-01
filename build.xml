@@ -62,8 +62,8 @@
   <!--
     APPLET_LOW_TRANSIENT: conserve transient memory by falling back more
     quickly to buffering long data in permanent memory and allowing fewer
-    memory segments in SGLists. This may break YKPIV_ATTESTATION. Recommended
-    on some cards which are short on transient memory.
+    memory segments in SGLists. Recommended on some cards which are short on
+    transient memory: see docs/card-memory.md.
   -->
   <property name="APPLET_LOW_TRANSIENT" value="false"/>
 

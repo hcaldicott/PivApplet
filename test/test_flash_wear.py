@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MPL-2.0
 """
-Everyday use must fit in a real card's transient memory. Anything which
-doesn't goes into buffers in flash, which wears out.
+Everyday use of low transient builds must fit in a real card's memory. Anything
+which doesn't goes into buffers in flash, which wears out.
 """
 import pytest
 from yubikit.piv import DEFAULT_MANAGEMENT_KEY, KEY_TYPE, SLOT
@@ -9,7 +9,7 @@ from yubikit.piv import DEFAULT_MANAGEMENT_KEY, KEY_TYPE, SLOT
 from conftest import LIMITED
 from piv import PIN, certificate, new_key, sign
 
-pytestmark = pytest.mark.builds(variants=LIMITED)
+pytestmark = pytest.mark.builds(needs="L", variants=LIMITED)
 
 SLOTS = {
     KEY_TYPE.ECCP256: SLOT.SIGNATURE,
@@ -52,3 +52,6 @@ def test_everyday_use(card, session, build, alg):
             session.generate_key(slot, alg)
     with card.no_flash_writes("reading metadata"):
         session.get_slot_metadata(slot)
+    if "A" in build.flags:
+        with card.no_flash_writes("attesting"):
+            session.attest_key(slot)

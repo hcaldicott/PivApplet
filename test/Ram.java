@@ -117,6 +117,15 @@ public class Ram {
         return new Digest(MessageDigest.getInstance(alg, external));
     }
 
+    static boolean isApduBuffer(byte[] array) {
+        try {
+            return array == APDU.getCurrentAPDUBuffer();
+        } catch (SecurityException e) {
+            /* There isn't one to ask about during installation. */
+            return false;
+        }
+    }
+
     /* On the A40CR, a hash finished and padded in flash came out as zeros. */
     static class Digest extends MessageDigest {
         final MessageDigest real;
@@ -144,9 +153,8 @@ public class Ram {
         public short doFinal(byte[] in, short off, short len, byte[] out,
                 short outOff) {
             len = real.doFinal(in, off, len, out, outOff);
-            /* There's no APDU buffer to ask about during installation. */
             if (JCSystem.isTransient(out) == JCSystem.NOT_A_TRANSIENT_OBJECT &&
-                    out != APDU.getCurrentAPDUBuffer())
+                    !isApduBuffer(out))
                 java.util.Arrays.fill(out, outOff, outOff + len, (byte) 0);
             return len;
         }
