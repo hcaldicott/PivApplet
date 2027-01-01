@@ -9,6 +9,7 @@
 package net.cooperi.pivapplet;
 
 import javacard.framework.JCSystem;
+import javacard.framework.Util;
 
 /*
  * BufferManager represents a simple first-fit memory allocator. It keeps an
@@ -60,7 +61,12 @@ public class BufferManager {
 		boolean dogc = false;
 		for (short i = 0; i < MAX_BUFS; ++i) {
 			final BaseBuffer buf = buffers[i];
-			if (!buf.isTransient && buf.data() != null) {
+			/*
+			 * Never drop a chunk that is still in use: its owner
+			 * would be left pointing at a dead allocation.
+			 */
+			if (!buf.isTransient && buf.data() != null &&
+			    buf.maskAnd((short)0xffff) == (short)0) {
 				buf.free();
 				dogc = true;
 			}
@@ -70,10 +76,33 @@ public class BufferManager {
 	}
 
 	/*
+	 * Overwrite any chunks that fell back to persistent memory. Used after
+	 * importing a key, since these are not cleared on deselect.
+	 */
+	public void
+	wipeNonTransient()
+	{
+		for (short i = 0; i < MAX_BUFS; ++i) {
+			final BaseBuffer buf = buffers[i];
+			final byte[] data = buf.data();
+			if (!buf.isTransient && data != null) {
+				Util.arrayFillNonAtomic(data, (short)0,
+				    (short)data.length, (byte)0);
+			}
+		}
+	}
+
+	public boolean
+	canDelete()
+	{
+		return (JCSystem.isObjectDeletionSupported() && !gcBlewUp);
+	}
+
+	/*
 	 * Keep the exception local separate from the short loop index for
 	 * the Java Card 2.2.1 verifier.
 	 */
-	private void
+	public void
 	requestDeletion()
 	{
 		try {

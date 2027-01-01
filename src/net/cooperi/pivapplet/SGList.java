@@ -97,7 +97,7 @@ public class SGList implements Readable {
 	public void
 	resetAndFree()
 	{
-		for (short i = 0; i <= state[WPTR_BUF]; ++i) {
+		for (short i = 0; i < maxBufs; ++i) {
 			final Buffer buf = buffers[i];
 			buf.free();
 		}

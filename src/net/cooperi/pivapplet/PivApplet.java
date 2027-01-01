@@ -565,7 +565,14 @@ public class PivApplet extends Applet
 			processGetVersion(apdu);
 			break;
 		case INS_IMPORT_ASYM:
-			processImportAsym(apdu);
+			try {
+				processImportAsym(apdu);
+			} finally {
+				if (chainBit == 0 && incoming.wPtr() != 0) {
+					bufmgr.wipeNonTransient();
+					incoming.resetAndFree();
+				}
+			}
 			break;
 		case INS_SET_MGMT:
 			processSetMgmtKey(apdu);
@@ -1062,8 +1069,13 @@ public class PivApplet extends Applet
 			return (apduStream);
 		}
 
-		if (incoming.atEnd())
-			incoming.reset();
+		if (incoming.atEnd()) {
+			incoming.resetAndFree();
+			outgoing.resetAndFree();
+			wtlv.free();
+			tempBuf.free();
+			outBuf.free();
+		}
 
 		while (recvLen > 0) {
 			incoming.write(buf, cdata, recvLen);
@@ -1839,9 +1851,12 @@ public class PivApplet extends Applet
 		 */
 		if (len < 0)
 			ISOException.throwIt(ISO7816.SW_WRONG_LENGTH);
+		boolean needGC = false;
 		if (len > 0) {
-			if (certScratch == null || certScratch.length < len)
+			if (certScratch == null || certScratch.length < len) {
+				needGC = (certScratch != null);
 				certScratch = new byte[len];
+			}
 			tlv.read(certScratch, (short)0, len);
 		}
 		tlv.end();
@@ -1855,13 +1870,23 @@ public class PivApplet extends Applet
 			file.data = certScratch;
 			certScratch = old;
 			slot.certState = PivSlot.CERT_VERIFIED;
-		} else {
-			slot.certState = PivSlot.CERT_PENDING;
 		}
 		file.len = len;
 		JCSystem.commitTransaction();
-		if (len == 0)
-			slot.asym.getPublic().clearKey();
+		if (bufmgr.canDelete()) {
+			if (certScratch != null) {
+				certScratch = null;
+				needGC = true;
+			}
+			if (slot.certState == PivSlot.CERT_VERIFIED &&
+			    slot.certProof != null) {
+				slot.certProof = null;
+				needGC = true;
+			}
+			if (needGC)
+				bufmgr.requestDeletion();
+		}
+		incoming.resetAndFree();
 		bufmgr.cullNonTransient();
 	}
 //#endif
@@ -2881,7 +2906,7 @@ public class PivApplet extends Applet
 			}
 		}
 
-		for (idx = (byte)0; idx < TAG_MAX; ++idx) {
+		for (idx = (byte)0; idx <= TAG_MAX; ++idx) {
 			final File file = files[idx];
 			if (file == null)
 				continue;
@@ -2889,6 +2914,12 @@ public class PivApplet extends Applet
 		}
 
 //#if PIV_SUPPORT_3DES
+		if (slots[SLOT_9B].symAlg != PIV_ALG_3DES) {
+			slots[SLOT_9B].sym = (DESKey)KeyBuilder.buildKey(
+			    KeyBuilder.TYPE_DES, KeyBuilder.LENGTH_DES3_3KEY,
+			    false);
+			slots[SLOT_9B].symAlg = PIV_ALG_3DES;
+		}
 		final DESKey dk = (DESKey)slots[SLOT_9B].sym;
 		dk.setKey(DEFAULT_ADMIN_KEY, (short)0);
 /*#else
@@ -2916,7 +2947,8 @@ public class PivApplet extends Applet
 		 * them to defaults.
 		 */
 		for (idx = 0; idx < MAX_SLOTS; ++idx) {
-			slots[idx].pinPolicy = PivSlot.P_ONCE;
+			if (slots[idx] != null)
+				slots[idx].pinPolicy = PivSlot.P_ONCE;
 		}
 		slots[SLOT_9C].pinPolicy = PivSlot.P_ALWAYS;
 		slots[SLOT_9E].pinPolicy = PivSlot.P_NEVER;
@@ -3045,6 +3077,7 @@ public class PivApplet extends Applet
 					bufmgr.gcBlewUp = true;
 				}
 			}
+			incoming.resetAndFree();
 			bufmgr.cullNonTransient();
 
 		} else {

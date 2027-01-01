@@ -85,7 +85,9 @@ def check_cert(session, key, slot, alg):
     session.put_certificate(slot, renewal)
     assert session.get_certificate(slot) == renewal
     session.delete_certificate(slot)
-    expect_status(0x6A81, lambda: session.get_slot_metadata(slot))
+    expect_status(0x6A82, lambda: session.get_certificate(slot))
+    assert session.get_slot_metadata(slot).public_key == key.public_key()
+    expect_status(0x6A80, lambda: session.put_certificate(slot, wrong))
     session.put_certificate(slot, cert)
     assert session.get_slot_metadata(slot).public_key == key.public_key()
     print("PASS certificate binding, mismatch, renewal, deletion, PIN", alg.name)
@@ -154,6 +156,36 @@ def test(session, no_xy):
                   "unavailable (6A81)" if no_xy and not fallback else "verified")
 
 
+def check_reset(session, key_type):
+    slot = SLOT.SIGNATURE
+    session.authenticate(DEFAULT_MANAGEMENT_KEY)
+    size = 24 if key_type == MANAGEMENT_KEY_TYPE.TDES else 32
+    session.set_management_key(key_type, os.urandom(size))
+    session.reset()
+    session.authenticate(DEFAULT_MANAGEMENT_KEY)
+    session.verify_pin("123456")
+    expect_status(0x6A88, lambda: session.get_slot_metadata(slot))
+    key = ec.generate_private_key(ec.SECP256R1())
+    session.put_key(slot, key)
+    session.verify_pin("123456")
+    message = os.urandom(32)
+    digest = hashes.SHA256()
+    sig = session.sign(slot, KEY_TYPE.ECCP256, message, digest)
+    key.public_key().verify(sig, message, ec.ECDSA(digest))
+    expect_status(0x6982, lambda: session.sign(
+        slot, KEY_TYPE.ECCP256, message, digest))
+    print("PASS reset with management key", key_type.name)
+
+
+def check_repeated_writes(session):
+    session.authenticate(DEFAULT_MANAGEMENT_KEY)
+    for size in (1800, 2000, 2100, 200, 2100):
+        data = os.urandom(size)
+        session.put_object(OBJECT_ID.KEY_HISTORY, data)
+        assert session.get_object(OBJECT_ID.KEY_HISTORY) == data
+    print("PASS repeated large object writes")
+
+
 if __name__ == "__main__":
     if not __debug__:
         raise RuntimeError("Run tests with Python assertions enabled")
@@ -161,6 +193,12 @@ if __name__ == "__main__":
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           text=True) as process:
         try:
-            test(PivSession(Simulator(process)), "--no-xy" in sys.argv)
+            session = PivSession(Simulator(process))
+            test(session, "--no-xy" in sys.argv)
+            session.reset()
+            for key_type in (MANAGEMENT_KEY_TYPE.TDES,
+                             MANAGEMENT_KEY_TYPE.AES256):
+                check_reset(session, key_type)
+            check_repeated_writes(session)
         finally:
             process.stdin.close()

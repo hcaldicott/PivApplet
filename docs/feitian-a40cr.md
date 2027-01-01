@@ -19,6 +19,7 @@ is a dual-interface Java Card 3.0.4 model. The tested card reported GlobalPlatfo
 | `EexLaD` | Physical card, v0.9.1 | Generated and imported P-384 keys signed successfully. Imported key metadata returned `6A81`. |
 | `REexLaD` | Physical card, v0.9.1 | RSA-2048 signing in 9A worked alongside P-256 and P-384 signing in 9C. |
 | `REexLaDC` | Physical card, v0.9.1 | P-256 and P-384 imports in 9C passed certificate matching, metadata, signing and PIN policy checks. |
+| `EexLaDC` | Physical card, v0.9.1 | P-256 and P-384 imports in 9C passed certificate matching, repeated certificate writes, deletion, metadata, signing and PIN policy checks. Full PIV reset worked with 3DES and AES-256 management keys. |
 
 The two v0.9.0 builds attempted during deployment differed in three settings.
 The working profile enabled low transient memory mode and omitted RSA and
@@ -98,6 +99,7 @@ certificate. The applet checks the match on-card and rejects a mismatched
 certificate without an additional PIN step.
 
 The optional `ykman piv certificates import --verify` checks metadata before
-writing. In the P-384 deletion test, this check returned `6A81` while the slot
-had no certificate. Ordinary import restored the metadata. With a matching
-certificate already stored, `--verify` passed for both curves.
+writing. This check returns `6A81` for an imported key that has never been
+matched to a certificate, so use ordinary import for the first write. Deleting
+a matched certificate keeps the verified public key and its metadata. With a
+matching certificate already stored, `--verify` passed for both curves.
