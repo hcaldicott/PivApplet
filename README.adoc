@@ -153,15 +153,13 @@ it there to decide whether to attempt use hash-on-card or not.
 ## Building the project
 
 We use https://github.com/martinpaljak/ant-javacard[ant-javacard] for builds.
+It's downloaded the first time you build, and its checksum is verified.
 
 -----
 $ git clone https://github.com/arekinath/PivApplet
 ...
 
 $ cd PivApplet
-$ git submodule init && git submodule update
-...
-
 $ export JC_HOME=/path/to/jckit-2.2.2
 $ ant
 -----

@@ -67,11 +67,28 @@
     </jpp>
   </target>
 
-  <target name="dist" depends="preprocess" description="generate the distribution">
+  <!--
+    ANT_JAVACARD_VERSION: the version of ant-javacard used to build the capfile.
+    Update ANT_JAVACARD_SHA256 along with it.
+  -->
+  <property name="ANT_JAVACARD_VERSION" value="26.11.25"/>
+  <property name="ANT_JAVACARD_SHA256" value="735123b5f1106e0c1f7285a19f639eb3985bbb08f2fc787ea4c7411011174dcf"/>
+  <property name="ant-javacard.jar" value="ext/ant-javacard-${ANT_JAVACARD_VERSION}.jar"/>
+
+  <target name="fetch-ant-javacard" description="download ant-javacard if needed">
+    <get src="https://github.com/martinpaljak/ant-javacard/releases/download/v${ANT_JAVACARD_VERSION}/ant-javacard.jar"
+      dest="${ant-javacard.jar}" skipexisting="true"/>
+    <checksum file="${ant-javacard.jar}" algorithm="SHA-256"
+      property="${ANT_JAVACARD_SHA256}" verifyproperty="ant-javacard.ok"/>
+    <fail message="${ant-javacard.jar} has the wrong checksum: delete it and try again">
+      <condition><isfalse value="${ant-javacard.ok}"/></condition>
+    </fail>
+  </target>
+
+  <target name="dist" depends="preprocess, fetch-ant-javacard" description="generate the distribution">
     <tstamp/>
-    <ant dir="ext/ant"/>
     <!-- Create the distribution directory -->
-    <taskdef name="javacard" classname="pro.javacard.ant.JavaCard" classpath="ext/ant/ant-javacard.jar"/>
+    <taskdef name="javacard" classname="pro.javacard.ant.JavaCard" classpath="${ant-javacard.jar}"/>
     <javacard>
       <cap aid="a0:00:00:03:08:00:00:10" output="bin/PivApplet.cap" sources="src-gen" classes="bin" version="1.0">
         <applet class="net.cooperi.pivapplet.PivApplet" aid="a0:00:00:03:08:00:00:10:00:01:00"/>
