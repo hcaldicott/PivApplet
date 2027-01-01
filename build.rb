@@ -41,6 +41,7 @@ build(VER, 'jc222', 'RSxLD')
 
 build(VER, 'jc304', 'ESxLaD')
 build(VER, 'jc304', 'EexLaD')
+build(VER, 'jc304', 'EexLaDC')
 build(VER, 'jc304', 'REexLaD')
 build(VER, 'jc304', 'REexLaDC')
 build(VER, 'jc304', 'RSxLaD')
