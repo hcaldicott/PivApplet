@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [master, 'release/**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # The last commit of martinpaljak/oracle_javacard_sdks that we've tested.
+  SDKS_COMMIT: b8a59c0e76454a0c8542dc49cd8b442fa6fd100c
+
+jobs:
+  # Every profile in build.rb, with the SDK that each one is released with.
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          repository: martinpaljak/oracle_javacard_sdks
+          ref: ${{ env.SDKS_COMMIT }}
+          path: jckit
+          sparse-checkout: |
+            jc221_kit
+            jc222_kit
+            jc304_kit
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 8
+      - run: JC_SDKS="$PWD/jckit" ruby build.rb
+
+  # Lint, and test some of the profiles. No card or reader is involved: see
+  # test/README.md.
+  simulator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: >-
+          sh test/run.sh --profile jc304-EexLaDC --profile jc304-EeAxLaDC
+          --profile jc304-REexLaDC --profile jc304-REeAxaD
