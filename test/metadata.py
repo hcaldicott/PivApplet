@@ -243,6 +243,60 @@ def check_hash_lengths(session):
         print("PASS all hash lengths", alg.name)
 
 
+def pin_policy(session, slot, alg):
+    """Work out the policy from when the key asks for the PIN."""
+    args = [padding.PKCS1v15()] if alg == KEY_TYPE.RSA2048 else []
+
+    def sign():
+        try:
+            session.sign(slot, alg, b"test", hashes.SHA256(), *args)
+        except ApduError as exc:
+            if exc.sw != 0x6982:
+                raise
+            return False
+        return True
+
+    session.protocol.select(AID.PIV)  # forgets the PIN and management key
+    if sign():
+        return PIN_POLICY.NEVER
+    session.verify_pin("123456")
+    assert sign()
+    return PIN_POLICY.ONCE if sign() else PIN_POLICY.ALWAYS
+
+
+def check_default_policy(session, rsa_build):
+    """A new key must not inherit the PIN policy of the one before it."""
+    never, once, always = PIN_POLICY.NEVER, PIN_POLICY.ONCE, PIN_POLICY.ALWAYS
+    keys = [(KEY_TYPE.ECCP256, ec.generate_private_key(ec.SECP256R1()))]
+    if rsa_build:
+        keys.append((KEY_TYPE.RSA2048, rsa.generate_private_key(65537, 2048)))
+    for alg, key in keys:
+        for slot, default in ((SLOT.AUTHENTICATION, once),
+                              (SLOT.SIGNATURE, always),
+                              (SLOT.KEY_MANAGEMENT, once),
+                              (SLOT.CARD_AUTH, never),
+                              (SLOT.RETIRED1, once)):
+            tag = bytes(Tlv(0x80, bytes([alg]))) + b"\xaa\x01\x00"
+            actions = {
+                "import": lambda: session.put_key(slot, key),
+                "generate": lambda: session.generate_key(slot, alg),
+                "generate, explicit default": lambda: session.protocol.send_apdu(
+                    0, 0x47, 0, slot, bytes(Tlv(0xAC, tag))),
+            }
+            if alg == KEY_TYPE.RSA2048:  # generating RSA keys is slow
+                del actions["generate, explicit default"]
+            for name, action in actions.items():
+                old = always if default == never else never
+                session.authenticate(DEFAULT_MANAGEMENT_KEY)
+                session.put_key(slot, key, pin_policy=old)
+                assert pin_policy(session, slot, alg) == old
+                session.authenticate(DEFAULT_MANAGEMENT_KEY)
+                action()
+                actual = pin_policy(session, slot, alg)
+                assert actual == default, (name, slot, actual)
+        print("PASS default PIN policy for new keys", alg.name)
+
+
 def check_repeated_writes(session):
     session.authenticate(DEFAULT_MANAGEMENT_KEY)
     for size in (1800, 2000, 2100, 200, 2100):
@@ -273,6 +327,7 @@ if __name__ == "__main__":
             for alg in algs:
                 check_failed_generate(session, alg)
             check_hash_lengths(session)
+            check_default_policy(session, KEY_TYPE.RSA2048 in algs)
             check_repeated_writes(session)
         finally:
             process.stdin.close()

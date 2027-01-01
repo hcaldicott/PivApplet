@@ -1134,6 +1134,38 @@ public class PivApplet extends Applet
 		return (incoming);
 	}
 
+	/*
+	 * The PIN policy for a new key when the host asks for the default, or
+	 * doesn't give a policy at all.
+	 *
+	 * The defaults for 9C and 9E come from the PIV standard (SP 800-73).
+	 * PivApplet has always used them for an explicit "default", but up to
+	 * v0.9.0 a command without a policy kept the one from the slot's
+	 * previous key. Yubico's tools leave the policy out when asked for the
+	 * default, so a slot once set to "never" stayed that way.
+	 *
+	 * We now use the slot's default in both cases, to match the YubiKey
+	 * firmware we report ourselves as (5.4.0, see YKPIV_VERSION). Yubico
+	 * documents this for firmware 4 and later:
+	 * https://docs.yubico.com/yesdk/users-manual/application-piv/pin-touch-policies.html
+	 *
+	 * 9B isn't covered by that. It has to stay "never", or the management
+	 * key would need the PIN.
+	 */
+	private byte
+	defaultPinPolicy(final byte key)
+	{
+		switch (key) {
+		case (byte)0x9c:
+			return (PivSlot.P_ALWAYS);
+		case (byte)0x9b:
+		case (byte)0x9e:
+			return (PivSlot.P_NEVER);
+		default:
+			return (PivSlot.P_ONCE);
+		}
+	}
+
 	private void
 	processGenAsym(APDU apdu)
 	{
@@ -1203,7 +1235,7 @@ public class PivApplet extends Applet
 		 * it to apply to. Otherwise a command that fails part way could
 		 * turn off the PIN for the existing key.
 		 */
-		byte pinPolicy = slot.pinPolicy;
+		byte pinPolicy = defaultPinPolicy(key);
 
 		while (!tlv.atEnd()) {
 			tag = tlv.readTag();
@@ -1243,16 +1275,8 @@ public class PivApplet extends Applet
 				tag = tlv.readByte();
 				switch (tag) {
 				case PivSlot.P_DEFAULT:
-					if (key == (byte)0x9e) {
-						pinPolicy =
-						    PivSlot.P_NEVER;
-					} else if (key == (byte)0x9c) {
-						pinPolicy =
-						    PivSlot.P_ALWAYS;
-					} else {
-						pinPolicy =
-						    PivSlot.P_ONCE;
-					}
+					pinPolicy =
+					    defaultPinPolicy(key);
 					break;
 				case PivSlot.P_NEVER:
 				case PivSlot.P_ONCE:
@@ -1551,6 +1575,8 @@ public class PivApplet extends Applet
 			    (RSAPrivateCrtKey)slot.asym.getPrivate();
 			rpubk.clearKey();
 			rprivk.clearKey();
+			/* Only once the old key is gone: see processGenAsym. */
+			slot.pinPolicy = defaultPinPolicy(key);
 //#if PIV_CERT_METADATA_FALLBACK
 			slot.clearCertProof();
 //#endif
@@ -1600,16 +1626,8 @@ public class PivApplet extends Applet
 					tlv.end();
 					switch (tag) {
 					case PivSlot.P_DEFAULT:
-						if (key == (byte)0x9e) {
-							slot.pinPolicy =
-							    PivSlot.P_NEVER;
-						} else if (key == (byte)0x9c) {
-							slot.pinPolicy =
-							    PivSlot.P_ALWAYS;
-						} else {
-							slot.pinPolicy =
-							    PivSlot.P_ONCE;
-						}
+						slot.pinPolicy =
+						    defaultPinPolicy(key);
 						break;
 					case PivSlot.P_NEVER:
 					case PivSlot.P_ONCE:
@@ -1660,6 +1678,8 @@ public class PivApplet extends Applet
 			    (ECPrivateKey)slot.asym.getPrivate();
 			epubk.clearKey();
 			eprivk.clearKey();
+			/* Only once the old key is gone: see processGenAsym. */
+			slot.pinPolicy = defaultPinPolicy(key);
 //#if PIV_CERT_METADATA_FALLBACK
 			slot.clearCertProof();
 //#endif
@@ -1693,16 +1713,8 @@ public class PivApplet extends Applet
 					tlv.end();
 					switch (tag) {
 					case PivSlot.P_DEFAULT:
-						if (key == (byte)0x9e) {
-							slot.pinPolicy =
-							    PivSlot.P_NEVER;
-						} else if (key == (byte)0x9c) {
-							slot.pinPolicy =
-							    PivSlot.P_ALWAYS;
-						} else {
-							slot.pinPolicy =
-							    PivSlot.P_ONCE;
-						}
+						slot.pinPolicy =
+						    defaultPinPolicy(key);
 						break;
 					case PivSlot.P_NEVER:
 					case PivSlot.P_ONCE:
