@@ -1079,7 +1079,12 @@ public class PivApplet extends Applet {
 			    (short)(ISO7816.SW_BYTES_REMAINING_00 |
 			    ((short)wantNext & (short)0x00ff)));
 		} else {
-			outgoing.reset();
+			/*
+			 * Long responses can take up all of the RAM we have for
+			 * buffers, so don't make the next command work around
+			 * this one.
+			 */
+			freeBuffers();
 			ISOException.throwIt(ISO7816.SW_NO_ERROR);
 		}
 	}

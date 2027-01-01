@@ -55,3 +55,6 @@ def test_everyday_use(card, session, build, alg):
     if "A" in build.flags:
         with card.no_flash_writes("attesting"):
             session.attest_key(slot)
+        with card.no_flash_writes("signing after attesting"):
+            session.verify_pin(PIN)
+            sign(session, slot, alg)
