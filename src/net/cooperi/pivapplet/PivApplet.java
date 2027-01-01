@@ -192,6 +192,11 @@ public class PivApplet extends Applet {
 	private boolean pivPinIsDefault = true;
 	private boolean pukPinIsDefault = true;
 	private boolean mgmtKeyIsDefault = true;
+	/*
+	 * Delete a replaced key after the response with the new one. A FEITIAN
+	 * A40CR stops answering if it's asked to while making an RSA-2048 key.
+	 */
+	private boolean collectLater = false;
 	private byte pinRetries;
 	private byte pukRetries;
 
@@ -571,6 +576,18 @@ public class PivApplet extends Applet {
 			dropIncoming();
 			throw (ex);
 		}
+	}
+
+	/*
+	 * Ask the card to delete an object which we've just replaced, such as
+	 * a key of another type. Nothing else would, so its persistent memory
+	 * would be lost until something else asked.
+	 */
+	private void
+	collectReplaced()
+	{
+		if (bufmgr.canDelete())
+			bufmgr.requestDeletion();
 	}
 
 	/*
@@ -1112,6 +1129,10 @@ public class PivApplet extends Applet {
 			 * this one.
 			 */
 			freeBuffers();
+			if (collectLater) {
+				collectLater = false;
+				collectReplaced();
+			}
 			ISOException.throwIt(ISO7816.SW_NO_ERROR);
 		}
 	}
@@ -1381,6 +1402,12 @@ public class PivApplet extends Applet {
 		final ECPublicKey ecPub;
 //#endif
 
+		final KeyPair old;
+		if (slot.asym != null && slot.asymAlg != alg)
+			old = slot.asym;
+		else
+			old = null;
+
 		switch (alg) {
 //#if PIV_SUPPORT_RSA
 		case PIV_ALG_RSA1024:
@@ -1452,6 +1479,11 @@ public class PivApplet extends Applet {
 		default:
 			ISOException.throwIt(ISO7816.SW_WRONG_DATA);
 			return;
+		}
+		if (old != null) {
+			/* Don't leave the key which we've replaced on the card. */
+			old.getPrivate().clearKey();
+			collectLater = true;
 		}
 
 		try {
@@ -1574,6 +1606,12 @@ public class PivApplet extends Applet {
 
 		tlv.start(input);
 
+		final KeyPair old;
+		if (slot.asym != null && slot.asymAlg != alg)
+			old = slot.asym;
+		else
+			old = null;
+
 		switch (alg) {
 //#if PIV_SUPPORT_RSA
 		case PIV_ALG_RSA1024:
@@ -1637,6 +1675,11 @@ public class PivApplet extends Applet {
 			tlv.abort();
 			ISOException.throwIt(ISO7816.SW_INCORRECT_P1P2);
 			return;
+		}
+		if (old != null) {
+			/* Don't leave the key which we've replaced on the card. */
+			old.getPrivate().clearKey();
+			collectReplaced();
 		}
 
 		slot.imported = true;
@@ -2097,7 +2140,9 @@ public class PivApplet extends Applet {
 			if (slots[SLOT_9B].symAlg != alg) {
 				dk = (DESKey)KeyBuilder.buildKey(
 				    KeyBuilder.TYPE_DES, bitLen, false);
+				slots[SLOT_9B].sym.clearKey();
 				slots[SLOT_9B].sym = dk;
+				collectReplaced();
 			} else {
 				dk = (DESKey)slots[SLOT_9B].sym;
 			}
@@ -2140,7 +2185,9 @@ public class PivApplet extends Applet {
 			if (slots[SLOT_9B].symAlg != alg) {
 				ak = (AESKey)KeyBuilder.buildKey(
 				    KeyBuilder.TYPE_AES, bitLen, false);
+				slots[SLOT_9B].sym.clearKey();
 				slots[SLOT_9B].sym = ak;
+				collectReplaced();
 			} else {
 				ak = (AESKey)slots[SLOT_9B].sym;
 			}
@@ -3184,6 +3231,7 @@ public class PivApplet extends Applet {
 
 		/* The new PIN hasn't been verified by anyone. */
 		syncSecurityStatus();
+		collectReplaced();
 	}
 
 	private void
@@ -3223,6 +3271,7 @@ public class PivApplet extends Applet {
 
 //#if PIV_SUPPORT_3DES
 		if (slots[SLOT_9B].symAlg != PIV_ALG_3DES) {
+			slots[SLOT_9B].sym.clearKey();
 			slots[SLOT_9B].sym = (DESKey)KeyBuilder.buildKey(
 			    KeyBuilder.TYPE_DES, KeyBuilder.LENGTH_DES3_3KEY,
 			    false);
@@ -3232,6 +3281,7 @@ public class PivApplet extends Applet {
 		dk.setKey(DEFAULT_ADMIN_KEY, (short)0);
 /*#else
 		if (slots[SLOT_9B].symAlg != PIV_ALG_AES192) {
+			slots[SLOT_9B].sym.clearKey();
 			slots[SLOT_9B].sym = (AESKey)KeyBuilder.buildKey(
 			    KeyBuilder.TYPE_AES, KeyBuilder.LENGTH_AES_192,
 			    false);
