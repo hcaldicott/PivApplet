@@ -21,6 +21,9 @@ SLOTS = {
 def test_everyday_use(card, session, build, alg):
     slot, key = SLOTS[alg], new_key(alg)
     is_rsa = alg == KEY_TYPE.RSA2048
+    # RSA and attestation together leave a buffer of 368 bytes, which a
+    # P-384 certificate only just fits in, or just doesn't.
+    tight = "R" in build.flags and "A" in build.flags
     session.authenticate(DEFAULT_MANAGEMENT_KEY)
     if is_rsa:
         session.put_key(slot, key)  # too big to do without them
@@ -34,7 +37,7 @@ def test_everyday_use(card, session, build, alg):
 
     cert = certificate(key)
     session.authenticate(DEFAULT_MANAGEMENT_KEY)
-    if is_rsa or build.ram < 1493:
+    if is_rsa or build.ram < 1493 or (tight and alg == KEY_TYPE.ECCP384):
         # Nothing promises that this fits, but it has to work.
         session.put_certificate(slot, cert)
         assert session.get_certificate(slot) == cert
@@ -52,7 +55,10 @@ def test_everyday_use(card, session, build, alg):
             session.generate_key(slot, alg)
     with card.no_flash_writes("reading metadata"):
         session.get_slot_metadata(slot)
-    if "A" in build.flags:
+    if tight:
+        # There isn't room to make the attestation certificate either.
+        session.attest_key(slot)
+    elif "A" in build.flags:
         with card.no_flash_writes("attesting"):
             session.attest_key(slot)
         with card.no_flash_writes("signing after attesting"):

@@ -49,4 +49,5 @@ jobs:
           persist-credentials: false
       - run: >-
           sh test/run.sh --profile jc304-EexLaDC --profile jc304-EeAxLaDC
-          --profile jc304-REexLaDC --profile jc304-REeAxaD
+          --profile jc304-REexLaDC --profile jc304-REeAxLaDC
+          --profile jc304-REeAxaD

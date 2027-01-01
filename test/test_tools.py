@@ -19,7 +19,8 @@ from virtual_reader import Reader
 pytestmark = [
     # The builds for the A40CR, and one with everything
     pytest.mark.builds(variants=[FULL], profiles=[
-        "jc304-EexLaDC", "jc304-EeAxLaDC", "jc304-REexLaDC", "jc304-REeAxaD"]),
+        "jc304-EexLaDC", "jc304-EeAxLaDC", "jc304-REexLaDC",
+        "jc304-REeAxLaDC", "jc304-REeAxaD"]),
     # There's only one reader, so one pytest-xdist worker does all of these.
     pytest.mark.xdist_group("reader"),
 ]
