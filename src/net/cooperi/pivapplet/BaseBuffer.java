@@ -11,7 +11,7 @@ package net.cooperi.pivapplet;
 import javacard.framework.JCSystem;
 import javacard.framework.SystemException;
 
-public class BaseBuffer implements Buffer {
+public class BaseBuffer {
 //#if PIV_SUPPORT_RSA
 	public static final short RAM_ALLOC_SIZE = 512;
 	public static final short RAM_ALLOC_SIZE_2 = 256;
@@ -28,9 +28,7 @@ public class BaseBuffer implements Buffer {
 	public static final short EEPROM_ALLOC_SIZE = 1024;
 //#endif
 
-	private static final short ST_RPOS = 0;
-	private static final short ST_WPOS = 1;
-	private static final short ST_AMASK = 2;
+	private static final short ST_AMASK = 0;
 
 	private byte[] data;
 	public boolean isTransient;
@@ -90,67 +88,6 @@ public class BaseBuffer implements Buffer {
 			return (true);
 		}
 		return (false);
-	}
-
-	public short
-	rpos()
-	{
-		return (state[ST_RPOS]);
-	}
-
-	public void
-	read(short bytes)
-	{
-		state[ST_RPOS] += bytes;
-	}
-
-	public short
-	wpos()
-	{
-		return (state[ST_WPOS]);
-	}
-
-	public void
-	write(short bytes)
-	{
-		state[ST_WPOS] += bytes;
-	}
-
-	public void
-	jumpWpos(short newpos)
-	{
-		state[ST_WPOS] = newpos;
-	}
-
-	public void
-	reset()
-	{
-		state[ST_RPOS] = 0;
-		state[ST_WPOS] = 0;
-	}
-
-	public void
-	rewind()
-	{
-		state[ST_RPOS] = 0;
-	}
-
-	public short
-	remaining()
-	{
-		return ((short)(state[ST_WPOS] - state[ST_RPOS]));
-	}
-
-	public short
-	available()
-	{
-		return ((short)((short)data.length - state[ST_WPOS]));
-	}
-
-	public short
-	offset()
-	{
-		return (0);
 	}
 
 	public short

@@ -8,17 +8,12 @@
 
 package net.cooperi.pivapplet;
 
-import javacard.framework.JCSystem;
 import javacard.framework.Util;
 
 import javacard.security.KeyPair;
 import javacard.security.SecretKey;
 
 public class PivSlot {
-	public static final byte F_UNLOCKED = (byte)0;
-	public static final byte F_AFTER_VERIFY = (byte)1;
-	public static final byte MAX_FLAGS = (byte)(F_AFTER_VERIFY + 1);
-
 	public static final byte P_DEFAULT = (byte)0x00;
 	public static final byte P_NEVER = (byte)0x01;
 	public static final byte P_ONCE = (byte)0x02;
@@ -51,13 +46,9 @@ public class PivSlot {
 	public byte symAlg = -1;
 	public byte id = (byte)0;
 
-	public boolean[] flags = null;
-
 	public
 	PivSlot(byte id)
 	{
-		flags = JCSystem.makeTransientBooleanArray((short)MAX_FLAGS,
-		    JCSystem.CLEAR_ON_DESELECT);
 		this.id = id;
 	}
 }
