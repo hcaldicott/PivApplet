@@ -2048,6 +2048,7 @@ public class PivApplet extends Applet {
 		if (len > 0)
 			checkCertPoint(slot, len, scratch);
 
+		final short stale = file.len;
 		JCSystem.beginTransaction();
 		if (len > 0) {
 			final byte[] old = file.data;
@@ -2057,6 +2058,12 @@ public class PivApplet extends Applet {
 		}
 		file.len = len;
 		JCSystem.commitTransaction();
+		/* Don't leave the certificate which this one replaced. */
+		final byte[] left = (len > 0) ? certScratch : file.data;
+		if (left != null && stale > 0) {
+			Util.arrayFillNonAtomic(left, (short)0, stale,
+			    (byte)0);
+		}
 		if (bufmgr.canDelete()) {
 			if (certScratch != null) {
 				certScratch = null;
@@ -3234,6 +3241,20 @@ public class PivApplet extends Applet {
 		collectReplaced();
 	}
 
+	/*
+	 * Empty an object, and write zeroes over what it held. Setting the
+	 * length alone would leave the old contents in persistent memory.
+	 */
+	private static void
+	wipe(final File file)
+	{
+		file.len = (short)0;
+		if (file.data != null) {
+			Util.arrayFillNonAtomic(file.data, (short)0,
+			    (short)file.data.length, (byte)0);
+		}
+	}
+
 	private void
 	processReset(APDU apdu)
 	{
@@ -3257,16 +3278,15 @@ public class PivApplet extends Applet {
 //#if PIV_CERT_METADATA_FALLBACK
 			slot.clearCertProof();
 //#endif
-			if (slot.cert != null) {
-				slot.cert.len = (short)0;
-			}
+			if (slot.cert != null)
+				wipe(slot.cert);
 		}
 
 		for (idx = (byte)0; idx <= TAG_MAX; ++idx) {
 			final File file = files[idx];
 			if (file == null)
 				continue;
-			file.len = (short)0;
+			wipe(file);
 		}
 
 //#if PIV_SUPPORT_3DES
@@ -3424,13 +3444,26 @@ public class PivApplet extends Applet {
 				}
 			}
 //#endif
+			/*
+			 * Don't leave any of what the object held before: not
+			 * in an array which we replace, nor after the end of
+			 * new contents which are shorter.
+			 */
+			short stale = file.len;
 			if (file.data == null)
 				file.data = new byte[len];
 			if (file.data.length < len) {
+				Util.arrayFillNonAtomic(file.data, (short)0,
+				    stale, (byte)0);
+				stale = (short)0;
 				file.data = new byte[len];
 				needGC = true;
 			}
 			file.len = tlv.read(file.data, (short)0, len);
+			if (file.len < stale) {
+				Util.arrayFillNonAtomic(file.data, file.len,
+				    (short)(stale - file.len), (byte)0);
+			}
 			tlv.end();
 			tlv.finish();
 
