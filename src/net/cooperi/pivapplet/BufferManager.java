@@ -45,6 +45,12 @@ public class BufferManager {
 	private final BaseBuffer[] buffers;
 	public boolean gcBlewUp = false;
 
+	/*
+	 * Could chunks in persistent memory hold part of a private key? This
+	 * has to be persistent too, so that we still know after a power loss.
+	 */
+	private boolean holdsKey = false;
+
 	public
 	BufferManager()
 	{
@@ -67,12 +73,32 @@ public class BufferManager {
 			 */
 			if (!buf.isTransient && buf.data() != null &&
 			    buf.maskAnd((short)0xffff) == (short)0) {
+				if (holdsKey)
+					wipe(buf);
 				buf.free();
 				dogc = true;
 			}
 		}
 		if (dogc)
 			requestDeletion();
+	}
+
+	private void
+	wipe(final BaseBuffer buf)
+	{
+		final byte[] data = buf.data();
+		if (!buf.isTransient && data != null) {
+			Util.arrayFillNonAtomic(data, (short)0,
+			    (short)data.length, (byte)0);
+		}
+	}
+
+	/* Call this before putting any part of a private key in a buffer. */
+	public void
+	expectKey()
+	{
+		if (!holdsKey)
+			holdsKey = true;
 	}
 
 	/*
@@ -82,14 +108,19 @@ public class BufferManager {
 	public void
 	wipeNonTransient()
 	{
-		for (short i = 0; i < MAX_BUFS; ++i) {
-			final BaseBuffer buf = buffers[i];
-			final byte[] data = buf.data();
-			if (!buf.isTransient && data != null) {
-				Util.arrayFillNonAtomic(data, (short)0,
-				    (short)data.length, (byte)0);
-			}
-		}
+		for (short i = 0; i < MAX_BUFS; ++i)
+			wipe(buffers[i]);
+		/* Last, so that we start again if we lose power before this. */
+		if (holdsKey)
+			holdsKey = false;
+	}
+
+	/* Clean up after a key import which never got to finish. */
+	public void
+	wipeLeftovers()
+	{
+		if (holdsKey)
+			wipeNonTransient();
 	}
 
 	/* Is anything still allocated from persistent memory? */
