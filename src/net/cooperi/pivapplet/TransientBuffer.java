@@ -50,6 +50,13 @@ public class TransientBuffer implements Buffer {
 		return (state[ST_FLAGS] != (short)0);
 	}
 
+	/* Do we own a chunk from a BaseBuffer (not just a slice of something)? */
+	public boolean
+	isFromBase()
+	{
+		return ((short)(state[ST_FLAGS] & FL_ALLOC) != 0);
+	}
+
 	public BaseBuffer
 	parent()
 	{
@@ -66,9 +73,21 @@ public class TransientBuffer implements Buffer {
 		return (state[ST_MASK]);
 	}
 
+	/* Give back any chunk we own, before pointing at something else. */
+	private void
+	release()
+	{
+		if (isFromBase()) {
+			((BaseBuffer)ptrs[PTR_PARENT]).clearMask(
+			    state[ST_MASK]);
+		}
+		state[ST_MASK] = 0;
+	}
+
 	public void
 	setApdu(final short offset, final short len)
 	{
+		release();
 		ptrs[PTR_PARENT] = null;
 		ptrs[PTR_BUF] = null;
 		state[ST_BEGIN] = offset;
@@ -98,6 +117,7 @@ public class TransientBuffer implements Buffer {
 	public void
 	setBuffer(final byte[] buffer, final short offset, final short len)
 	{
+		release();
 		ptrs[PTR_PARENT] = null;
 		ptrs[PTR_BUF] = buffer;
 		state[ST_BEGIN] = offset;

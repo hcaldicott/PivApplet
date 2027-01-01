@@ -237,7 +237,7 @@ public class SGList implements Readable {
 		if (buf.available() == 0) {
 			buf.expand(MIN_ALLOC_LEN);
 			if (buf.available() == 0 &&
-			    state[WPTR_BUF] < maxBufs) {
+			    (short)(state[WPTR_BUF] + 1) < maxBufs) {
 				state[WPTR_BUF]++;
 				final TransientBuffer nbuf;
 				nbuf = buffers[state[WPTR_BUF]];
@@ -270,7 +270,7 @@ public class SGList implements Readable {
 			into.setWriteSlice(curBuf, len);
 			return;
 		}
-		curBuf.expand((short)(curBuf.len() + len));
+		curBuf.expand((short)(len - rem));
 		rem = curBuf.available();
 		if (rem >= len) {
 			into.setWriteSlice(curBuf, len);
@@ -283,13 +283,15 @@ public class SGList implements Readable {
 			if (buf.data() == null)
 				mgr.alloc(len, buf);
 			if (buf.available() < len)
-				buf.expand(len);
+				buf.expand((short)(len - buf.available()));
 			if (buf.available() < len)
 				continue;
 			into.setWriteSlice(buf, len);
 			return;
 		}
 
+		/* Leave the pointer on a real buffer, so reset() still works. */
+		state[WPTR_BUF] = (short)(maxBufs - 1);
 		ISOException.throwIt(PivApplet.SW_RESERVE_FAILURE);
 	}
 

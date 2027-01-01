@@ -7,7 +7,8 @@ cd "$(dirname "$0")/.."
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 export CLASSPATH="$work:bin:$JCARDSIM_JAR"
-javac -d "$work" test/Card.java
+javac -d "$work" test/Card.java test/Buffers.java
+java Buffers
 "${PYTHON:-python3}" -I test/metadata.py
 
 # Simulate a provider without XY support in a temporary, simulator-only copy
