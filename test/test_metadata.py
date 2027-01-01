@@ -3,10 +3,10 @@
 import os
 
 from cryptography.hazmat.primitives import hashes
-from cryptography.hazmat.primitives.asymmetric import ec, rsa, utils
+from cryptography.hazmat.primitives.asymmetric import ec, padding, rsa, utils
 import pytest
 from yubikit.core import Tlv
-from yubikit.core.smartcard import AID
+from yubikit.core.smartcard import AID, ApduError
 from yubikit.piv import (
     DEFAULT_MANAGEMENT_KEY, KEY_TYPE, MANAGEMENT_KEY_TYPE, OBJECT_ID,
     PIN_POLICY, SLOT,
@@ -157,6 +157,36 @@ def test_reset(session, build, key_type, flag):
     expect_status(SECURITY_STATUS, sign, session, slot, alg)
 
 
+def test_failed_generate(session, alg):
+    """A GENERATE which fails must leave the existing key and its PIN alone."""
+    slot = SLOT.SIGNATURE
+    session.authenticate(DEFAULT_MANAGEMENT_KEY)
+    key = session.generate_key(slot, alg, pin_policy=PIN_POLICY.ALWAYS)
+    never = bytes(Tlv(0xAA, bytes([PIN_POLICY.NEVER])))
+    good_alg = bytes(Tlv(0x80, bytes([alg])))
+    for name, status, body in (
+            ("no algorithm", WRONG_DATA, never),
+            ("unknown algorithm", WRONG_DATA,
+             never + bytes(Tlv(0x80, b"\x55"))),
+            ("bad algorithm length", WRONG_DATA,
+             never + bytes(Tlv(0x80, b"\x11\x11"))),
+            ("bad touch policy", NOT_SUPPORTED,
+             good_alg + never + bytes(Tlv(0xAB, b"\x02"))),
+            ("bad PIN policy", NOT_SUPPORTED,
+             good_alg + never + bytes(Tlv(0xAA, b"\x09")))):
+        before = metadata(session, slot)
+        expect_status(status, session.protocol.send_apdu,
+                      0, 0x47, 0, slot, bytes(Tlv(0xAC, body)))
+        assert metadata(session, slot) == before, name
+        expect_status(SECURITY_STATUS, sign, session, slot, alg)
+    session.verify_pin(PIN)
+    sign(session, slot, alg)(key)
+    # A policy in a command which works must still be applied.
+    key = session.generate_key(slot, alg, pin_policy=PIN_POLICY.NEVER)
+    assert session.get_slot_metadata(slot).pin_policy == PIN_POLICY.NEVER
+    session.protocol.select(AID.PIV)
+    sign(session, slot, alg)(key)
+
 
 def sign_hash_command(digest):
     return bytes(Tlv(0x7C, bytes(Tlv(0x82)) + bytes(Tlv(0x81, digest))))
@@ -192,3 +222,55 @@ def test_hash_lengths(session, build, alg):
     for size in (0, 19, 31, 33, 47, 49):
         expect_status(WRONG_DATA, send, 0, 0x87, alg, slot,
                       sign_hash_command(bytes(size)))
+
+
+def pin_policy(session, slot, alg):
+    """Work out the policy from when the key asks for the PIN."""
+    args = [padding.PKCS1v15()] if alg == KEY_TYPE.RSA1024 else []
+
+    def can_sign():
+        try:
+            session.sign(slot, alg, b"test", hashes.SHA256(), *args)
+        except ApduError as exc:
+            if exc.sw != SECURITY_STATUS:
+                raise
+            return False
+        return True
+
+    session.protocol.select(AID.PIV)  # forgets the PIN and management key
+    if can_sign():
+        return PIN_POLICY.NEVER
+    session.verify_pin(PIN)
+    assert can_sign()
+    return PIN_POLICY.ONCE if can_sign() else PIN_POLICY.ALWAYS
+
+
+@pytest.mark.builds(algs=[KEY_TYPE.ECCP256, KEY_TYPE.RSA2048])
+@pytest.mark.parametrize("slot, default", [
+    (SLOT.AUTHENTICATION, PIN_POLICY.ONCE),
+    (SLOT.SIGNATURE, PIN_POLICY.ALWAYS),
+    (SLOT.KEY_MANAGEMENT, PIN_POLICY.ONCE),
+    (SLOT.CARD_AUTH, PIN_POLICY.NEVER),
+    (SLOT.RETIRED1, PIN_POLICY.ONCE),
+], ids=["9A", "9C", "9D", "9E", "82"])
+def test_default_policy(session, alg, slot, default):
+    """A new key must not inherit the PIN policy of the one before it."""
+    if alg == KEY_TYPE.RSA2048:
+        alg = KEY_TYPE.RSA1024  # much quicker to generate
+    key = new_key(alg)
+    tag = bytes(Tlv(0x80, bytes([alg]))) + b"\xaa\x01\x00"
+    actions = {
+        "import": lambda: session.put_key(slot, key),
+        "generate": lambda: session.generate_key(slot, alg),
+        "generate, explicit default": lambda: session.protocol.send_apdu(
+            0, 0x47, 0, slot, bytes(Tlv(0xAC, tag))),
+    }
+    old = (PIN_POLICY.ALWAYS if default == PIN_POLICY.NEVER
+           else PIN_POLICY.NEVER)
+    for name, action in actions.items():
+        session.authenticate(DEFAULT_MANAGEMENT_KEY)
+        session.put_key(slot, key, pin_policy=old)
+        assert pin_policy(session, slot, alg) == old
+        session.authenticate(DEFAULT_MANAGEMENT_KEY)
+        action()
+        assert pin_policy(session, slot, alg) == default, name
