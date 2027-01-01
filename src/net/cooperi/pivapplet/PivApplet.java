@@ -2327,18 +2327,32 @@ public class PivApplet extends Applet {
 		default:
 			break;
 		}
-		if (!bufmgr.alloc(cLen, outBuf)) {
-			ISOException.throwIt(ISO7816.SW_FILE_FULL);
-			return;
-		}
 		tlv.read(tempBuf, sLen);
 		tlv.end();
+
+		/*
+		 * The result is as long as the input, so write it over the top
+		 * if we can, rather than finding room in RAM for both.
+		 */
+		final TransientBuffer out;
+		if (sLen == cLen && !tempBuf.isApdu()) {
+			out = tempBuf;
+		} else {
+			out = outBuf;
+			if (!bufmgr.alloc(cLen, outBuf)) {
+				ISOException.throwIt(ISO7816.SW_FILE_FULL);
+				return;
+			}
+		}
 		ci.init(slot.asym.getPrivate(), Cipher.MODE_ENCRYPT);
 		cLen = ci.doFinal(tempBuf.data(), tempBuf.rpos(), sLen,
-		    outBuf.data(), outBuf.wpos());
-		outBuf.write(cLen);
+		    out.data(), out.rpos());
+		out.reset();
+		out.write(cLen);
 
-		incoming.resetAndFree();
+		/* Unless out is only a slice of it, we're done with the input. */
+		if (out.isFromBase())
+			incoming.resetAndFree();
 
 		outgoing.reset();
 		wtlv.start(outgoing);
@@ -2348,7 +2362,7 @@ public class PivApplet extends Applet {
 		wtlv.writeTagRealLen((byte)0x7c,
 		    TlvWriter.sizeWithByteTag(cLen));
 		wtlv.writeTagRealLen(GA_TAG_RESPONSE, cLen);
-		wtlv.write(outBuf);
+		wtlv.write(out);
 
 		wtlv.end();
 		sendOutgoing(apdu);
